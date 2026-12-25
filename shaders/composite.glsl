@@ -24,6 +24,11 @@ uniform vec3 lampColor[3];
 uniform float time;
 uniform vec3 sunDisc;
 uniform mat4 starRotation;
+uniform vec3 beaconPos[3];      // lighthouses
+uniform vec3 beaconDir[3];
+uniform float beaconStrength[3];
+uniform vec3 targetPos;         // see Lighting::targetPos
+uniform float targetStrength;
 
 const float NO_HIT = 10000.0;
 
@@ -157,6 +162,64 @@ vec3 airplaneLights(vec3 dir, float dist, float noise){
     return col;
 }
 
+const vec3 BEACON_COLOR = vec3(1.0, 0.90, 0.68);
+
+// what a beam adds to the surface it hits, as a factor
+float beaconOnSurface(vec3 p){
+    float sum = 0.0;
+    for (int i = 0; i < 3; ++i){
+        if (beaconStrength[i] <= 0.0) continue;
+        vec3 v = p - beaconPos[i];
+        if (abs(v.y) > 40.0) continue; // the beams stay close to the height of the lamp
+        float d = length(v);
+        sum += beaconStrength[i] * smoothstep(0.9965, 0.9995, abs(dot(v / d, beaconDir[i]))) * exp(-d / 130.0) * smoothstep(3.0, 9.0, d);
+    }
+    return sum;
+}
+
+// the beams in the air. No marching: only the place where the beam is closest to the view ray counts
+vec3 beacons(vec3 dir, float dist){
+    float sum = 0.0;
+    for (int i = 0; i < 3; ++i){
+        if (beaconStrength[i] <= 0.0) continue;
+        vec3 o = beaconPos[i] - camPos, axis = beaconDir[i];
+        float distance = length(o);
+        // the beams stay close to the height of the lamp
+        float reach = min(dist, distance + 330.0), y0 = -o.y, y1 = dir.y * reach - o.y;
+        if (min(y0, y1) > 32.0 || max(y0, y1) < -38.0) continue;
+        for (int side = 0; side < 2; ++side){
+            vec3 b = side == 0 ? axis : -axis;
+            float db = dot(dir, b), od = dot(o, dir), ob = dot(o, b);
+            float s = clamp((od * db - ob) / max(1.0 - db * db, 1e-3), 0.0, 320.0);
+            float t = clamp(od + s * db, 0.0, dist);
+            float gap = length(dir * t - o - b * s);
+            float width = 0.35 + s * 0.030;
+            float beam = exp(-gap * gap / (width * width)) / (width * sqrt(max(1.0 - db * db, 0.02)));
+            sum += beaconStrength[i] * beam * exp(-s / 110.0) * smoothstep(0.0, 2.0, s) * 0.10 * (1.0 - hazeAmount(t, far));
+
+            // looking into the lamp
+            if (distance < dist + 1.5 && od > 0.0){
+                float d = length(dir * od - o);
+                float flash = pow(max(dot(-o / distance, b), 0.0), 500.0);
+                float size = 0.35 + distance * 0.0035;
+                sum += beaconStrength[i] * (1.0 - hazeAmount(distance, far))
+                     * (exp(-d * d / (size * size)) * (0.8 + 8.0 * flash) + flash * 0.5 / (1.0 + d * d / (size * size * 9.0)));
+            }
+        }
+    }
+    return BEACON_COLOR * sum;
+}
+
+// how much of the pixel is covered by the column of light above the target
+float targetColumn(vec3 dir, float dist){
+    vec3 o = targetPos - camPos;
+    float t = dot(o.xz, dir.xz) / max(dot(dir.xz, dir.xz), 1e-4); // closest to the axis, seen from above
+    if (t <= 0.0 || t > dist) return 0.0;
+    float gap = length(dir.xz * t - o.xz), y = dir.y * t - o.y;
+    float width = 0.9 + t * 0.0042;
+    return targetStrength * exp(-gap * gap / (width * width)) * smoothstep(0.0, 8.0, y) * smoothstep(120.0, 20.0, y);
+}
+
 vec3 toneMap(vec3 x){ // ACES fit by Krzysztof Narkowicz
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
@@ -182,6 +245,7 @@ void main(){
         float beam = beamLight(p, normalize(beamPos - p)).g * 0.7;
         lit = mix(lit, 1.0, beam / (beam + sunColor.g * 0.5 + skyAmbient.g));
         col *= mix(vec3(0.42, 0.47, 0.56), vec3(1.0), lit);
+        if (night > 0.0) col *= 1.0 + 9.0 * BEACON_COLOR * beaconOnSurface(p);
         col = mix(col, hazeColor(dir), hazeAmount(dist, far));
     }
     else {
@@ -201,8 +265,10 @@ void main(){
     col = col * saturate((clouds.a - 0.025) / 0.975) + clouds.rgb;
 
     float noise = fract(52.9829189 * fract(dot(vec2(px), vec2(0.06711056, 0.00583715))));
+    if (targetStrength > 0.0)
+        col = mix(col, vec3(0.10, 0.45, 1.10) * (0.35 + 0.65 * (1.0 - night)), 0.6 * targetColumn(dir, dist));
     if (night > 0.0)
-        col += airplaneLights(dir, dist, noise);
+        col += airplaneLights(dir, dist, noise) + beacons(dir, dist);
 
     col = pow(toneMap(col * 0.80), vec3(1.0 / 2.2));
     // less than one step of 8 bit noise, prevents bands in the sky

@@ -83,6 +83,15 @@ struct Lighting{
     glm::vec3 lampPos[3]   = {glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f)},
               lampColor[3] = {glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f)};
 
+    // lighthouses, see Villages::addLights
+    static constexpr int BEACONS = 3;
+    glm::vec3 beaconPos[BEACONS] = {};
+    float beaconStrength[BEACONS] = {};
+
+    // where the next package has to go, a column of light above that village
+    glm::vec3 targetPos = glm::vec3(0.0f);
+    float targetStrength = 0.0f;
+
     static Lighting at(float phase){
         struct Key{
             float elevation; // of the sun, in degrees
@@ -157,6 +166,18 @@ struct Lighting{
             const std::string index = "[" + std::to_string(i) + "]";
             shader.setVec3("lampPos" + index, lampPos[i]);
             shader.setVec3("lampColor" + index, lampColor[i]);
+        }
+
+        shader.setVec3("targetPos", targetPos);
+        shader.setFloat("targetStrength", targetStrength);
+        for (int i = 0; i < BEACONS; ++i){
+            const std::string index = "[" + std::to_string(i) + "]";
+            shader.setVec3("beaconPos" + index, beaconPos[i]);
+            // a lighthouse has two beams in opposite directions. The time starts again after 1000 seconds,
+            // that is after full turns
+            const float angle = time / 12.5f * glm::two_pi<float>() + beaconPos[i].x; // every one is different
+            shader.setVec3("beaconDir" + index, glm::normalize(glm::vec3(std::cos(angle), -0.012f, std::sin(angle))));
+            shader.setFloat("beaconStrength" + index, beaconStrength[i]);
         }
 
         // the sky turns together with the sun

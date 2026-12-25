@@ -27,9 +27,10 @@ namespace game {
         //change these directly if you want to 
         glm::vec3 coordsTextColor = {0.23921f, 0.415686f, 0.44705f};
         glm::vec3 tCoordsTextColor = {0.83921f, 0.415686f, 0.44705f};
-        float minRange = -500.0f;
-        float maxRange =  500.0f;
-        float distThresholdSqr = 100.0f * 100.0f; // the circle in which package can be dropped
+        // how far away the next village for a package is
+        float minRange = 220.0f;
+        float maxRange = 700.0f;
+        float distThresholdSqr = 80.0f * 80.0f; // the circle in which package can be dropped
         std::string arrowTexture    = "textures/left-arrow.png";
         std::string circleTexture   = "textures/circle.png";
         std::string targetTexture   = "textures/blue_circle.png";
@@ -67,7 +68,11 @@ namespace game {
     it from this params field
     */
         std::shared_ptr<GameParameters> params;
-        glm::vec2 targetCoords;
+        glm::vec2 targetCoords = glm::vec2(0.0f); // the middle of a village
+        glm::vec3 targetPos = glm::vec3(0.0f);
+        bool hasTarget = false; // the villages around are still being built at the start
+        bool showTarget = true;
+        void findTarget();
         bool dropped = false;
         bool nightKeyDown = false;
         Sprite arrowSprite;

@@ -46,6 +46,9 @@ struct _chunkData{
 
 _chunkData generateChunkData(int size, glm::vec2 center);
 
+// true unless the box is completely outside of one of the frustum planes
+bool boxInFrustum(const glm::mat4& viewProj, glm::vec3 lo, glm::vec3 hi);
+
 struct pair_hash {
     template <typename T1, typename T2>
     std::size_t operator()(const std::pair<T1, T2>& p) const {

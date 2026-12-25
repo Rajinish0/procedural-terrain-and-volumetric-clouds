@@ -48,6 +48,9 @@ public:
     void addLights(Lighting& lighting) const;
     bool landingLight = true;
 
+    // degrees, 0 looks towards -z and 90 towards +x
+    void setHeading(float degrees);
+
     void mount(Camera *camera);
 
     void attach(Window *window);

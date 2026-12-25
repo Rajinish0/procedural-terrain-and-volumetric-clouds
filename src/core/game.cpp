@@ -11,8 +11,6 @@ namespace game {
 		:params(params), arrowSprite(params->arrowTexture),
 		 circleSprite(params->circleTexture), targetSprite(params->targetTexture)
 		{
-			targetCoords = funcs::genRandomCoords2d(params->minRange, params->maxRange);
-
 			params->airplane.bindOnDrop(
 				std::bind(&Game::onDrop, this)
 			);
@@ -49,13 +47,21 @@ namespace game {
 		glm::vec2 p = 
 		{params->airplane.getPos().x,
 		 params->airplane.getPos().z};
-		if (glm::length2(p - targetCoords) < params->distThresholdSqr && 
+		if (hasTarget && glm::length2(p - targetCoords) < params->distThresholdSqr && 
 			this->dropped)
 		{
-			targetCoords = funcs::genRandomCoords2d(params->minRange, params->maxRange);
+			hasTarget = false;
 		}
+		if (!hasTarget) findTarget();
 
 		this->dropped = false;
+	}
+
+	void Game::findTarget(){
+		const glm::vec3 p = params->airplane.getPos();
+		const unsigned int random = (unsigned int)funcs::genRandomCoords2d(0.0f, 1000000.0f).x;
+		hasTarget = params->terrainSystem.villages.findTarget({p.x, p.z}, params->minRange, params->maxRange, random, targetPos);
+		if (hasTarget) targetCoords = {targetPos.x, targetPos.z};
 	}
 
 	void Game::draw(Shader &textShader, Shader &screenShader, Shader &spriteShader)
@@ -64,6 +70,13 @@ namespace game {
 		Lighting lighting = Lighting::at(clock.getPhase());
 		lighting.time = std::fmod((float)glfwGetTime(), 1000.0f);
 		params->airplane.addLights(lighting);
+		params->terrainSystem.villages.addLights(lighting);
+		if (hasTarget && showTarget){
+			const glm::vec3 p = params->airplane.getPos();
+			lighting.targetPos = targetPos;
+			// it is only in the way when the village is already below
+			lighting.targetStrength = glm::smoothstep(70.0f, 150.0f, glm::distance(targetCoords, glm::vec2(p.x, p.z)));
+		}
 		params->terrainSystem.setLighting(lighting);
 		params->cloudSystem.setLighting(lighting);
 
@@ -77,7 +90,7 @@ namespace game {
 
 		glm::vec2 diff = (targetCoords - airplanePos);
 		float dist     = glm::length(diff);
-		glm::vec2 dir  = diff / dist;
+		glm::vec2 dir  = diff / std::max(dist, 0.001f);
 		
 		// glm::vec3 localVel = params->airplane.getLocalLinVel();
 		glm::vec3 currentDir = params->airplane.getDirection();
@@ -125,7 +138,7 @@ namespace game {
 		 << ')';
 		
 		// std::cout << glm::length2(p - targetCoords) << std::endl;
-		if (glm::length2(p - targetCoords) < params->distThresholdSqr ){
+		if (hasTarget && glm::length2(p - targetCoords) < params->distThresholdSqr ){
 			params->textRenderer.renderText(textShader, 
 				/*text*/
 				"DROP HERE"
@@ -176,8 +189,9 @@ namespace game {
 
 		pos = glm::vec3(glm::vec2(750.0f, 550.0f) + dir * std::min(dist/10.0f, 45.0f),
 		 0.0f);
-		params->spriteRenderer.draw(targetSprite, spriteShader, pos, 0.0f, 
-									SpriteRenderer::CENTER);
+		if (hasTarget)
+			params->spriteRenderer.draw(targetSprite, spriteShader, pos, 0.0f, 
+										SpriteRenderer::CENTER);
 
 	}
 
@@ -192,6 +206,7 @@ namespace game {
 		if (ImGui::SliderFloat("Time of Day", &hours, 0.0f, 23.99f, label))
 			clock.setHours(hours);
 		ImGui::Checkbox("Time Passes", &clock.running);
+		ImGui::Checkbox("Show Target Village", &showTarget);
 		ImGui::SliderFloat("Minutes per Day", &clock.minutesPerDay, 1.0f, 60.0f);
 		// ImGui::ColorEdit3("Text Color", &params->coordsTextColor[0]);
 		// ImGui::ColorEdit3("Target Text Color", &params->tCoordsTextColor[0]);

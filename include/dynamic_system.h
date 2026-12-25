@@ -10,6 +10,7 @@
 #include "framebuffer.h"
 #include "lighting.h"
 #include "birds.h"
+#include "villages.h"
 
 class DynamicSystem{
 public:
@@ -34,6 +35,7 @@ private:
     void createShadowTarget();
     void drawAirplaneShadow();
     void drawBirds(bool reflected);
+    void drawVillages(bool reflected);
 
 public:
     Camera& camera;
@@ -58,6 +60,9 @@ public:
     Shader birdShader{"shaders/bird_v.glsl", "shaders/bird_f.glsl"};
     Birds birds;
     float sunHeight = 1.0f;
+    Shader villageShader{"shaders/village_v.glsl", "shaders/village_f.glsl"},
+           villageShadowShader{"shaders/village_v.glsl", "shaders/depth_f.glsl"};
+    Villages villages;
     bool drawNormals = false;
     bool lineMode = false;
 };

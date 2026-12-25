@@ -7,7 +7,7 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
         waterShader(waterShader), airplane(airplane), terrain(camera), waterHeight(waterHeight), 
         moveFac(0.0f), noiseTexture(funcs::genNoiseTexture()),
         normalMap("textures/normal_map.png", Texture::DIFFUSE, GL_REPEAT, GL_REPEAT),
-        sunDirection(sunDirection), birds(waterHeight)
+        sunDirection(sunDirection), birds(waterHeight), villages(waterHeight)
         {
             createShadowTarget();
             // alpha 0 marks "nothing but sky" for the water shader
@@ -32,9 +32,10 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
             waterShader.setFloat("near", REngine::NEAR_VIEW);
             waterShader.setFloat("far", REngine::FAR_VIEW);
 
-            birdShader.use();
-            birdShader.setMatrix("proj", glm::perspective(glm::radians(45.0f), (float)REngine::WIDTH / REngine::HEIGHT,
-                                                          REngine::NEAR_VIEW, REngine::FAR_VIEW));
+            for (Shader* s : {&birdShader, &villageShader}){
+                s->use();
+                s->setMatrix("proj", terrain.proj);
+            }
 
             setLighting(Lighting{});
         }
@@ -48,7 +49,7 @@ void DynamicSystem::update(float dt){
 
 
 void DynamicSystem::setLighting(const Lighting& lighting){
-    for (Shader* s : {&shader, &airplaneShader, &waterShader, &birdShader}){
+    for (Shader* s : {&shader, &airplaneShader, &waterShader, &birdShader, &villageShader, &villageShadowShader}){
         s->use();
         lighting.apply(*s);
     }
@@ -58,10 +59,12 @@ void DynamicSystem::setLighting(const Lighting& lighting){
     // the 12th channel of the light map is something else
     float weights[SunPath::HORIZONS];
     lighting.horizonWeights(weights);
-    shader.use();
-    for (int i = 0; i < 3; ++i)
-        shader.setVec4("horizonWeights[" + std::to_string(i) + "]",
+    for (Shader* s : {&shader, &villageShader}){
+        s->use();
+        for (int i = 0; i < 3; ++i)
+            s->setVec4("horizonWeights[" + std::to_string(i) + "]",
                        glm::vec4(weights[4*i], weights[4*i + 1], weights[4*i + 2], i < 2 ? weights[4*i + 3] : 0.0f));
+    }
 }
 
 void DynamicSystem::createShadowTarget(){
@@ -132,6 +135,17 @@ void DynamicSystem::drawBirds(bool reflected){
     birds.draw();
 }
 
+void DynamicSystem::drawVillages(bool reflected){
+    villageShader.use();
+    villageShader.setMatrix("view", camera.getView());
+    villageShader.setVec3("camPos", camera.position);
+    villageShader.setBool("haze", reflected);
+    if (reflected)
+        villageShader.setVec4("planeNorm", glm::vec4(0.0f, 1.0f, 0.0f, -waterHeight));
+    villages.bind(villageShader, reflected);
+    villages.draw(villageShader, terrain.proj * camera.getView(), reflected);
+}
+
 // the scene seen from below the water surface, everything under water is clipped
 void DynamicSystem::drawReflection(){
     const glm::vec3 position = camera.position;
@@ -149,8 +163,10 @@ void DynamicSystem::drawReflection(){
     shader.setVec4("planeNorm", abovewater);
     shader.setVec3("camPos", camera.position);
     shader.setBool("haze", true);
+    villages.bind(shader, true);
     terrain.draw(shader, 1);
     shader.setBool("haze", false);
+    drawVillages(true);
 
     airplaneShader.use();
     airplaneShader.setMatrix("view", camera.getView());
@@ -200,6 +216,10 @@ void DynamicSystem::draw(FrameBuffer& fbo){
 
     drawAirplaneShadow();
 
+    villages.update(camera.position);
+    villageShadowShader.use();
+    villages.drawShadows(villageShadowShader, sunDirection);
+
     if (drawWater && camera.position.y > waterHeight)
         drawReflection();
 
@@ -213,9 +233,12 @@ void DynamicSystem::draw(FrameBuffer& fbo){
     shader.use();
     shader.setMatrix("view", camera.getView());
     shader.setVec3("camPos", camera.position);
+    villages.bind(shader);
     glActiveTexture(GL_TEXTURE3);
     glBindTexture(GL_TEXTURE_2D, noiseTexture);
     terrain.draw(shader);
+
+    drawVillages(false);
 
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 
@@ -245,6 +268,7 @@ void DynamicSystem::addConfigParamsToImgui()
 {
     ImGui::Checkbox("Draw Water", &drawWater);
     ImGui::Checkbox("Birds", &birds.enabled);
+    ImGui::Checkbox("Villages", &villages.enabled);
     ImGui::Checkbox("Draw Normals", &drawNormals);
     ImGui::Checkbox("Line Mode", &lineMode);
 }

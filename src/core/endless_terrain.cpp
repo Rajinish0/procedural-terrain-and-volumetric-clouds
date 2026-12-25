@@ -273,8 +273,7 @@ EndlessTerrain::EndlessTerrain(Camera& player, int size, float scale)
 
 void EndlessTerrain::update(){}
 
-// true unless the box is completely outside of one of the frustum planes
-static bool boxInFrustum(const glm::mat4& viewProj, glm::vec3 lo, glm::vec3 hi){
+bool boxInFrustum(const glm::mat4& viewProj, glm::vec3 lo, glm::vec3 hi){
 	glm::mat4 rows = glm::transpose(viewProj);
 	for (int axis = 0; axis < 3; ++axis){
 		for (float sign : {1.0f, -1.0f}){

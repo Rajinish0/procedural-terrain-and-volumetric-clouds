@@ -1,6 +1,7 @@
 #version 430 core
 
 #include "common.glsl"
+#include "village.glsl"
 
 in vec2 heightCoord;
 in vec2 lightCoord;
@@ -66,7 +67,7 @@ void main(){
 
     // --- where they are
     float steep   = smoothstep(0.70, 0.52, N.y + breakup * 0.30 - altitude * 0.0012);
-    float beach   = smoothstep(3.4, 1.4, altitude + breakup * 4.0);
+    float beach   = smoothstep(2.3, 0.9, altitude + breakup * 2.6);
     float snowy   = smoothstep(50.0, 66.0, altitude + breakup * 26.0) * smoothstep(0.50, 0.70, N.y + breakup * 0.12);
     float alpine  = smoothstep(36.0, 64.0, altitude + breakup * 24.0); // grass gives way to scree
 
@@ -74,6 +75,12 @@ void main(){
     ground = mix(ground, sand, beach);
     vec3 albedo = mix(ground, rock, steep);
     albedo = mix(albedo, snow, snowy);
+
+    // --- villages
+    vec3 traces = villageTraces(p, max(length(dFdx(p)), length(dFdy(p))));
+    vec3 gravel = mix(vec3(0.20, 0.165, 0.125), vec3(0.31, 0.27, 0.22), fine.g) * (0.7 + 0.6 * grain);
+    albedo = mix(albedo, gravel, max(traces.b, traces.g * 0.45) * 0.85 * smoothstep(-0.2, 0.4, altitude));
+    light *= vec2(villageShadow(fragpos + N * 0.12), 1.0 - 0.60 * traces.g * traces.g);
 
     // --- small bumps
     float bump = mix(0.35, 0.10, max(snowy, beach));
@@ -87,7 +94,8 @@ void main(){
     float sun = max(dot(n, sunDirection), 0.0) * light.r;
     vec3 ambient = skyAmbient * (0.55 + 0.45 * n.y) * light.g;
     vec3 bounce = dimAtNight(vec3(0.16, 0.13, 0.09)) * max(0.0, 0.6 - 0.6 * dot(n, sunDirection) * lightStrength) * light.g;
-    vec3 col = albedo * (sunColor * sun + ambient + bounce + beamLight(fragpos, n));
+    vec3 col = albedo * (sunColor * sun + ambient + bounce + beamLight(fragpos, n)
+                         + LAMP_COLOR * traces.r * lampsOn() * 0.55);
 
     if (haze){
         vec3 toFrag = fragpos - camPos;

@@ -1,0 +1,119 @@
+#ifndef VILLAGES_H
+#define VILLAGES_H
+
+#include <glad/glad.h>
+#include <glm/glm.hpp>
+#include <future>
+#include <map>
+#include <memory>
+#include <utility>
+#include <vector>
+#include "lighting.h"
+#include "shader.h"
+
+/*
+Fjord villages on the shores. The world is divided into cells, and every cell with a good place
+has one village. It only depends on the cell, so it is still there when the player comes back.
+*/
+struct Village{
+    enum Type {HOUSE, TOWER, LIGHTHOUSE, PIER, BOAT, TYPES};
+
+    static constexpr float CELL   = 280.0f; // world units
+    static constexpr float EXTENT = 72.0f;  // everything is closer to the center than this, in x and z
+    static constexpr int GROUND_SIZE = 192;
+
+    // what the vertex shader gets for every building
+    struct Building{
+        glm::vec3 position;   // of the floor
+        float yaw;            // the front looks towards (sin, 0, cos)
+        glm::vec3 size;       // width, height of the walls, depth
+        float roof;           // height of the roof
+        glm::vec3 color;
+        float seed;           // 0..1
+        glm::vec3 roofColor;
+        float windows;        // 0 or 1
+        glm::u8vec4 horizons[3]; // height of the mountains around, see SunPath::HORIZONS
+    };
+
+    bool exists = false;
+    glm::vec3 center = glm::vec3(0.0f);
+    std::vector<Building> buildings[TYPES];
+    bool hasLighthouse = false;
+    glm::vec3 lamp = glm::vec3(0.0f); // of the lighthouse
+
+    // what the houses do to the ground around them: light at night, darkness next to walls, paths
+    std::vector<glm::u8vec4> ground;
+
+    static Village generate(glm::ivec2 cell, float waterHeight);
+
+    // height of the drawn terrain in world units
+    static float height(glm::vec2 world, int octaves = 8);
+};
+
+class Villages{
+public:
+    static constexpr float VIEW_DISTANCE = 880.0f; // the haze hides everything further away
+    static constexpr int GROUNDS = 4, SHADOWS = 2; // only the nearest villages have these
+    static constexpr float DETAIL_DISTANCE = 230.0f;     // simpler houses further away
+    static constexpr float REFLECTION_DISTANCE = 520.0f;
+
+    explicit Villages(float waterHeight);
+    ~Villages();
+    Villages(const Villages&) = delete;
+    Villages& operator=(const Villages&) = delete;
+
+    // starts and collects the background work, call it once per frame
+    void update(glm::vec3 camera);
+
+    // renders the shadow maps. The shader has to be in use
+    void drawShadows(Shader& shader, glm::vec3 lightDirection);
+
+    // Textures and uniforms for shaders that include village.glsl. The shader has to be in use.
+    // The reflection in the water does without shadows and details on the ground
+    void bind(Shader& shader, bool reflected = false) const;
+
+    // the shader has to be in use, with its matrices set
+    void draw(Shader& shader, const glm::mat4& viewProj, bool reflected = false);
+
+    // switches on the lighthouses
+    void addLights(Lighting& lighting) const;
+
+    // the center of a random village that is between two distances away, false if there is none yet
+    bool findTarget(glm::vec2 from, float closest, float furthest, unsigned int random, glm::vec3& target) const;
+
+    bool busy() const { return !pending.empty(); }
+
+    bool enabled = true;
+
+private:
+    struct Entry{
+        Village village;
+        GLuint VAO = 0, buffer = 0;
+        int first[Village::TYPES] = {};
+    };
+    using Cell = std::pair<int, int>;
+
+    void createMeshes();
+    void createTextures();
+    void upload(Entry& entry);
+    void release(Entry& entry);
+    void drawVillage(Shader& shader, const Entry& entry, bool detailed) const;
+
+    float waterHeight;
+    glm::vec3 camera = glm::vec3(0.0f);
+    std::map<Cell, Entry> entries;
+    std::map<Cell, std::future<Village>> pending;
+    std::vector<Cell> nearest; // sorted by distance, only existing villages
+
+    GLuint meshBuffer = 0, groundTexture = 0, shadowTexture = 0, shadowFBO = 0;
+    int meshFirst[2][Village::TYPES] = {}, meshCount[2][Village::TYPES] = {}; // detailed and simple
+    Cell groundCells[GROUNDS];
+    bool groundUsed[GROUNDS] = {};
+    glm::mat4 shadowMatrix[SHADOWS];
+    float shadowFade[SHADOWS] = {};
+    // what is in the shadow maps, they are only rendered again when that changes
+    Cell shadowCells[SHADOWS];
+    glm::vec3 shadowLight[SHADOWS] = {};
+};
+
+#endif

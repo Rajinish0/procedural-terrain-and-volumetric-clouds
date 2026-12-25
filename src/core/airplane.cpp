@@ -346,6 +346,11 @@ void Airplane::drawModel(Shader& shader) {
     }
 }
 
+void Airplane::setHeading(float degrees){
+    orient = glm::angleAxis(glm::radians(-degrees), Y_AXIS);
+    cameraPlaced = false;
+}
+
 void Airplane::mount(Camera *camera){
     this->camera = camera;
 }
