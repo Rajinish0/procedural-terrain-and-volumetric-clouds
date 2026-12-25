@@ -1,5 +1,5 @@
 ![image](docs/screenshot.png)
-Thesis project.
+A hobby project now with claude on the driving seat, no longer requires an NVIDIA GPU.
 
 ## Build Instructions
 
