@@ -243,3 +243,26 @@ TEST_F(AirplaneTest, CameraReturnsAfterLookingAround) {
     fly(airplane, 6.0f);
     EXPECT_LT(cameraOffset(airplane, camera), 1.0f);
 }
+
+TEST_F(AirplaneTest, LightsAreOnTheRightSidesAndOnlyOnAtNight) {
+    Airplane airplane = createAirplane(); // looks towards -Z, so its left is -X
+    Lighting day = Lighting::at(glm::half_pi<float>()), night = Lighting::at(-glm::half_pi<float>());
+    airplane.addLights(day);
+    airplane.addLights(night);
+    EXPECT_EQ(day.beamStrength, 0.0f);
+    EXPECT_EQ(day.lampColor[0], glm::vec3(0.0f));
+
+    EXPECT_LT(night.lampPos[0].x, -2.4f);
+    EXPECT_GT(night.lampColor[0].r, night.lampColor[0].g);
+    EXPECT_GT(night.lampPos[1].x, 2.4f);
+    EXPECT_GT(night.lampColor[1].g, night.lampColor[1].r);
+
+    EXPECT_GT(night.beamStrength, 0.0f);
+    EXPECT_LT(night.beamPos.z, -1.4f); // in front of the propeller
+    EXPECT_LT(night.beamDir.z, -0.9f);
+    EXPECT_LT(night.beamDir.y, 0.0f);
+
+    airplane.landingLight = false;
+    airplane.addLights(night);
+    EXPECT_EQ(night.beamStrength, 0.0f);
+}

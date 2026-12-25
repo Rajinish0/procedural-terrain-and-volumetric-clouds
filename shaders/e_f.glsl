@@ -8,9 +8,11 @@ in vec3 fragpos;
 flat in vec3 normalScale;
 
 uniform sampler2D heightMap;
-uniform sampler2D lightMap; // baked sun shadow, openness
+// how high the mountains rise around this point: 11 directions from sunrise to sunset as angles
+// (1 = straight up), and in the last channel how open the surroundings are
+uniform sampler2DArray lightMap;
+uniform vec4 horizonWeights[3];
 uniform sampler2D noiseMap;
-uniform vec3 sunDirection;
 uniform vec3 camPos;
 uniform float waterHeight;
 uniform bool haze; // only for the reflection, the main image gets its haze in composite.glsl
@@ -19,7 +21,12 @@ out vec4 fragcol;
 
 void main(){
     vec3 N = normalize((texture(heightMap, heightCoord).gba * 2.0 - 1.0) * normalScale);
-    vec2 light = texture(lightMap, lightCoord).rg;
+    vec4 last = texture(lightMap, vec3(lightCoord, 2.0));
+    float horizon = dot(texture(lightMap, vec3(lightCoord, 0.0)), horizonWeights[0])
+                  + dot(texture(lightMap, vec3(lightCoord, 1.0)), horizonWeights[1])
+                  + dot(last, horizonWeights[2]);
+    float elevation = asin(clamp(sunDirection.y, -1.0, 1.0));
+    vec2 light = vec2(smoothstep(-0.05, 0.05, elevation - horizon * 1.5707963), last.a);
     vec2 p = fragpos.xz;
     float altitude = fragpos.y - waterHeight;
 
@@ -78,14 +85,14 @@ void main(){
 
     // --- light
     float sun = max(dot(n, sunDirection), 0.0) * light.r;
-    vec3 ambient = SKY_AMBIENT * (0.55 + 0.45 * n.y) * light.g;
-    vec3 bounce = vec3(0.16, 0.13, 0.09) * max(0.0, 0.6 - 0.6 * dot(n, sunDirection)) * light.g;
-    vec3 col = albedo * (SUN_COLOR * sun + ambient + bounce);
+    vec3 ambient = skyAmbient * (0.55 + 0.45 * n.y) * light.g;
+    vec3 bounce = dimAtNight(vec3(0.16, 0.13, 0.09)) * max(0.0, 0.6 - 0.6 * dot(n, sunDirection) * lightStrength) * light.g;
+    vec3 col = albedo * (sunColor * sun + ambient + bounce + beamLight(fragpos, n));
 
     if (haze){
         vec3 toFrag = fragpos - camPos;
         float dist = length(toFrag);
-        col = mix(col, hazeColor(toFrag / dist, sunDirection), hazeAmount(dist, 900.0));
+        col = mix(col, hazeColor(toFrag / dist), hazeAmount(dist, 900.0));
     }
     fragcol = vec4(col, 1.0);
 }

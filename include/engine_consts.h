@@ -55,7 +55,7 @@ namespace REngine{
     constexpr float FAR_VIEW           = 900.0f;
     constexpr float NEAR_VIEW          = 0.1f;
 
-    // direction *towards* the sun, shared by the baked terrain shadows and every shader
+    // direction *towards* the sun when the game starts, see SunPath in lighting.h for the rest of the day
     inline const glm::vec3 SUN_DIRECTION = glm::normalize(glm::vec3(-0.75f, 0.52f, -0.50f));
 };
 

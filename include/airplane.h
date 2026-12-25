@@ -13,6 +13,7 @@
 #include "engine_consts.h"
 #include "packet.h"
 #include "audio_manager.h"
+#include "lighting.h"
 #include <memory>
 #include <functional>
 
@@ -42,6 +43,10 @@ public:
 
     void draw(Shader& shader);
     void drawModel(Shader& shader); // without the packets
+
+    // position lights and the landing light, they are only switched on when it gets dark
+    void addLights(Lighting& lighting) const;
+    bool landingLight = true;
 
     void mount(Camera *camera);
 
@@ -134,6 +139,9 @@ private:
     double dragX = 0.0, dragY = 0.0;
 
     void readMouse();
+
+    bool lightKeyDown = false;
+    glm::mat4 modelMatrix() const;
 
     void findParts();
     void moveParts(float dt);

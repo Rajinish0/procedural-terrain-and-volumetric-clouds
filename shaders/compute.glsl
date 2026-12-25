@@ -13,7 +13,6 @@ uniform sampler2D depthTexture;
 uniform mat4 invProjMat;
 uniform mat4 invViewMat;
 uniform vec3 camPos;
-uniform vec3 sunDirection;
 uniform float HG;
 
 const int   STEPS    = 72;
@@ -87,8 +86,8 @@ void main(){
         float od = opticalDepthToSun(p);
         float direct = phase0 * exp(-od) + phase1 * 0.50 * exp(-od * 0.35) + 0.22 * exp(-od * 0.10);
         float h = cloudHeight(p);
-        vec3 ambient = mix(vec3(0.15, 0.20, 0.29), vec3(0.48, 0.59, 0.77), saturate(h * 1.3));
-        vec3 radiance = SUN_COLOR * 0.42 * direct + ambient * 0.75;
+        vec3 ambient = dimAtNight(mix(vec3(0.15, 0.20, 0.29), vec3(0.48, 0.59, 0.77), saturate(h * 1.3)));
+        vec3 radiance = sunColor * 0.42 * direct + ambient * 0.75;
 
         float stepT = exp(-density * extinction() * dt);
         float weight = transmittance * (1.0 - stepT);
@@ -102,7 +101,7 @@ void main(){
     if (weightSum > 0.0){
         float dist = distSum / weightSum;
         float haze = max(1.0 - exp(-pow(dist * 0.00075, 1.5)), smoothstep(MAX_DIST * 0.6, MAX_DIST, dist));
-        light = mix(light, skyColor(dir, sunDirection) * (1.0 - transmittance), haze);
+        light = mix(light, skyColor(dir) * (1.0 - transmittance), haze);
     }
     imageStore(cloudOutput, px, vec4(light, transmittance));
 }

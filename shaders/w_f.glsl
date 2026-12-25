@@ -14,7 +14,6 @@ uniform float near;
 uniform float far;
 uniform float moveFac; // runs from 0 to 1 and wraps, only use whole multiples of it as offset
 uniform vec3 camPos;
-uniform vec3 sunDirection;
 
 out vec4 fragcol;
 
@@ -57,13 +56,13 @@ void main(){
     }
     vec3 floorColor = texture(refractionMap, refrUV).rgb;
     vec3 through = exp(-ABSORPTION * path);
-    vec3 body = DEEP_COLOR * (0.55 + 0.75 * sunDirection.y);
+    vec3 body = dimAtNight(DEEP_COLOR) * (0.55 + 0.75 * max(sunDirection.y, 0.0));
     vec3 refracted = floorColor * through + body * (1.0 - through);
 
     // --- what is above
     vec3 R = reflect(-V, N);
     R.y = abs(R.y);
-    vec3 reflected = skyColor(R, sunDirection);
+    vec3 reflected = skyColor(R);
     float open = 1.0;
     if (!below){
         vec2 reflUV = clamp(vec2(screen.x, 1.0 - screen.y) + slope * vec2(0.5, 0.9), 0.001, 0.999);
@@ -77,7 +76,11 @@ void main(){
 
     // --- sun glitter
     float s = max(dot(R, sunDirection), 0.0);
-    col += SUN_COLOR * open * (pow(s, 900.0) * 9.0 + pow(s, 90.0) * 0.35) * (0.15 + 0.85 * fresnel);
+    col += sunColor * open * (pow(s, 900.0) * 9.0 + pow(s, 90.0) * 0.35) * (0.15 + 0.85 * fresnel);
+
+    // the landing light mostly bounces away from the camera
+    vec3 beam = beamLight(worldPos, N);
+    col += beam * vec3(0.05, 0.09, 0.10);
 
     // --- foam where it gets shallow
     float depth = straight * abs(V.y);
@@ -86,7 +89,7 @@ void main(){
     float shore = saturate(1.0 - depth / 2.4);
     float foam = smoothstep(0.60, 0.88, bubbles * 1.10 + shore * 0.32) * smoothstep(0.0, 0.35, shore);
     foam *= smoothstep(420.0, 120.0, dist);
-    col = mix(col, vec3(0.78, 0.84, 0.86) * (SUN_COLOR * 0.22 + SKY_AMBIENT * 0.6), foam * 0.85);
+    col = mix(col, vec3(0.78, 0.84, 0.86) * (sunColor * 0.22 + skyAmbient * 0.6 + beam), foam * 0.85);
 
     // no hard line where water and land meet
     col = mix(texture(refractionMap, screen).rgb, col, smoothstep(0.0, 0.30, depth));

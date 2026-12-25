@@ -1,0 +1,225 @@
+#ifndef LIGHTING_H
+#define LIGHTING_H
+
+#include <glm/glm.hpp>
+#include <glm/gtc/constants.hpp>
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include "engine_consts.h"
+
+/*
+The way of the sun across the sky: a tilted circle, with the moon always on the opposite side.
+The phase is an angle: 0 sunrise, 90 noon, 180 sunset, 270 midnight.
+The circle goes through REngine::SUN_DIRECTION in the afternoon.
+*/
+namespace SunPath{
+    constexpr float MAX_ELEVATION = 50.0f; // degrees, at noon
+
+    struct Axes{ glm::vec3 east, noon; };
+
+    // phase in radians at which the sun is at REngine::SUN_DIRECTION
+    inline float startPhase(){
+        return glm::pi<float>() - std::asin(REngine::SUN_DIRECTION.y / std::sin(glm::radians(MAX_ELEVATION)));
+    }
+
+    // how far the sun has gone around the compass since it rose, 0..pi during the day
+    inline float compassAngle(float phase){
+        return std::atan2(std::sin(phase) * std::cos(glm::radians(MAX_ELEVATION)), std::cos(phase));
+    }
+
+    inline Axes axes(){
+        const glm::vec3 d = REngine::SUN_DIRECTION;
+        const float east = std::atan2(d.z, d.x) - compassAngle(startPhase());
+        const float max = glm::radians(MAX_ELEVATION);
+        return {glm::vec3(std::cos(east), 0.0f, std::sin(east)),
+                glm::vec3(-std::sin(east) * std::cos(max), std::sin(max), std::cos(east) * std::cos(max))};
+    }
+
+    inline glm::vec3 direction(float phase){
+        static const Axes a = axes();
+        return a.east * std::cos(phase) + a.noon * std::sin(phase);
+    }
+
+    // horizontal unit vector (x, z) for an angle from compassAngle
+    inline glm::vec2 compassDirection(float angle){
+        static const Axes a = axes();
+        const glm::vec2 east(a.east.x, a.east.z);
+        return east * std::cos(angle) + glm::vec2(-east.y, east.x) * std::sin(angle);
+    }
+
+    /*
+    The terrain stores for every point how high the mountains rise in these directions, evenly
+    spread from sunrise to sunset. That is enough to know its shadow at any time of the day.
+    */
+    constexpr int HORIZONS = 11;
+}
+
+/*
+Everything the shaders need to know about the light, the same for the whole scene.
+All colors are linear HDR. shaders/common.glsl has the matching uniforms.
+*/
+struct Lighting{
+    // the light that casts shadows: the sun, or the moon when the sun is down
+    glm::vec3 direction = REngine::SUN_DIRECTION;
+    glm::vec3 sunColor  = {3.60f, 2.85f, 2.05f};
+    float strength      = 1.0f; // 0 when that light is at the horizon, there it changes between sun and moon
+
+    glm::vec3 skyAmbient = {0.27f, 0.39f, 0.60f},
+              skyZenith  = {0.060f, 0.17f, 0.43f},
+              skyHorizon = {0.50f, 0.63f, 0.78f},
+              sunGlow    = {1.00f, 0.62f, 0.32f},
+              moonGlow   = glm::vec3(0.0f),
+              twilight   = glm::vec3(0.0f), // along the horizon, on the side of the sun
+              sunDisc    = {3.60f, 2.85f, 2.05f};
+    glm::vec3 sunPosition = REngine::SUN_DIRECTION;
+    float night = 0.0f; // 0..1
+    float phase = SunPath::startPhase();
+    float time  = 0.0f; // seconds, for animations
+
+    // lights of the airplane, see Airplane::addLights
+    glm::vec3 beamPos = glm::vec3(0.0f), beamDir = {0.0f, 0.0f, -1.0f};
+    float beamStrength = 0.0f;
+    glm::vec3 lampPos[3]   = {glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f)},
+              lampColor[3] = {glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f)};
+
+    static Lighting at(float phase){
+        struct Key{
+            float elevation; // of the sun, in degrees
+            glm::vec3 sun, ambient, zenith, horizon, glow, twilight;
+        };
+        const glm::vec3 none(0.0005f);
+        static const Key keys[] = {
+            { 28.0f, {3.60f, 2.85f, 2.05f}, {0.270f, 0.390f, 0.600f}, {0.0600f, 0.1700f, 0.430f}, {0.500f, 0.630f, 0.780f}, {1.00f, 0.62f, 0.32f}, none},
+            { 12.0f, {3.50f, 2.30f, 1.20f}, {0.250f, 0.320f, 0.470f}, {0.0550f, 0.1400f, 0.360f}, {0.520f, 0.540f, 0.610f}, {1.25f, 0.65f, 0.27f}, {0.10f, 0.045f, 0.012f}},
+            {  4.0f, {3.00f, 1.25f, 0.38f}, {0.180f, 0.200f, 0.310f}, {0.0420f, 0.0880f, 0.235f}, {0.400f, 0.330f, 0.370f}, {1.60f, 0.62f, 0.18f}, {0.55f, 0.200f, 0.040f}},
+            { -1.0f, {2.00f, 0.50f, 0.10f}, {0.110f, 0.130f, 0.225f}, {0.0240f, 0.0520f, 0.150f}, {0.200f, 0.175f, 0.245f}, {1.10f, 0.36f, 0.09f}, {0.62f, 0.190f, 0.040f}},
+            { -7.0f, {0.60f, 0.10f, 0.02f}, {0.060f, 0.085f, 0.165f}, {0.0085f, 0.0200f, 0.062f}, {0.060f, 0.078f, 0.150f}, {0.10f, 0.04f, 0.02f}, {0.09f, 0.032f, 0.018f}},
+            {-14.0f, {0.60f, 0.10f, 0.02f}, {0.045f, 0.073f, 0.145f}, {0.0045f, 0.0105f, 0.034f}, {0.030f, 0.054f, 0.115f}, none, none}
+        };
+        constexpr int COUNT = sizeof(keys) / sizeof(keys[0]);
+
+        Lighting l;
+        l.phase = phase;
+        l.sunPosition = SunPath::direction(phase);
+        const float e = glm::degrees(std::asin(glm::clamp(l.sunPosition.y, -1.0f, 1.0f)));
+
+        int i = 0;
+        while (i < COUNT - 2 && e < keys[i + 1].elevation) ++i;
+        const Key &a = keys[i], &b = keys[i + 1];
+        const float f = glm::clamp((a.elevation - e) / (a.elevation - b.elevation), 0.0f, 1.0f);
+        // in proportions and not in amounts, that is how we see brightness
+        auto mix = [f](glm::vec3 x, glm::vec3 y){ return x * glm::pow(y / x, glm::vec3(f)); };
+
+        l.sunDisc    = mix(a.sun, b.sun);
+        l.skyAmbient = mix(a.ambient, b.ambient);
+        l.skyZenith  = mix(a.zenith, b.zenith);
+        l.skyHorizon = mix(a.horizon, b.horizon);
+        l.sunGlow    = mix(a.glow, b.glow);
+        l.twilight   = mix(a.twilight, b.twilight);
+        l.night      = glm::smoothstep(3.0f, -10.0f, e);
+
+        const float moon = glm::smoothstep(1.0f, 14.0f, -e);
+        l.moonGlow = glm::vec3(0.085f, 0.120f, 0.190f) * moon;
+        if (e > 0.0f){
+            l.direction = l.sunPosition;
+            l.strength  = glm::smoothstep(0.0f, 7.0f, e);
+            l.sunColor  = l.sunDisc * l.strength;
+        }
+        else {
+            l.direction = -l.sunPosition;
+            l.strength  = moon;
+            l.sunColor  = glm::vec3(0.30f, 0.42f, 0.66f) * moon;
+        }
+        return l;
+    }
+
+    // for Shader and ComputeShader, which has to be in use
+    template <typename S>
+    void apply(const S& shader) const{
+        shader.setVec3("sunDirection", direction);
+        shader.setVec3("sunColor", sunColor);
+        shader.setFloat("lightStrength", strength);
+        shader.setVec3("skyAmbient", skyAmbient);
+        shader.setVec3("skyZenith", skyZenith);
+        shader.setVec3("skyHorizon", skyHorizon);
+        shader.setVec3("sunGlow", sunGlow);
+        shader.setVec3("moonGlow", moonGlow);
+        shader.setVec3("twilight", twilight);
+        shader.setVec3("sunDisc", sunDisc);
+        shader.setVec3("sunPosition", sunPosition);
+        shader.setFloat("night", night);
+        shader.setFloat("time", time);
+        shader.setVec3("beamPos", beamPos);
+        shader.setVec3("beamDir", beamDir);
+        shader.setFloat("beamStrength", beamStrength);
+        for (int i = 0; i < 3; ++i){
+            const std::string index = "[" + std::to_string(i) + "]";
+            shader.setVec3("lampPos" + index, lampPos[i]);
+            shader.setVec3("lampColor" + index, lampColor[i]);
+        }
+
+        // the sky turns together with the sun
+        const glm::vec3 east = SunPath::direction(0.0f), noon = SunPath::direction(glm::half_pi<float>());
+        const glm::vec3 now = SunPath::direction(phase), later = SunPath::direction(phase + glm::half_pi<float>());
+        const glm::vec3 pole = glm::cross(east, noon);
+        shader.setMatrix("starRotation", glm::mat4(glm::mat3(east, noon, pole) * glm::transpose(glm::mat3(now, later, pole))));
+    }
+
+    // how much each of the stored horizons counts for the current direction of the light
+    void horizonWeights(float (&weights)[SunPath::HORIZONS]) const{
+        const float angle = SunPath::compassAngle(direction == sunPosition ? phase : phase + glm::pi<float>());
+        const float x = glm::clamp(angle / glm::pi<float>(), 0.0f, 1.0f) * (SunPath::HORIZONS - 1);
+        for (int i = 0; i < SunPath::HORIZONS; ++i)
+            weights[i] = std::max(1.0f - std::fabs(x - i), 0.0f);
+    }
+};
+
+// The clock of the world
+class DayCycle{
+public:
+    float minutesPerDay = 12.0f;
+    bool running = true;
+
+    float getPhase() const { return phase; }
+    float getHours() const { return std::fmod(phase / glm::two_pi<float>() * 24.0f + 6.0f, 24.0f); }
+    void setHours(float hours){
+        setPhase((hours - 6.0f) / 24.0f * glm::two_pi<float>());
+        skip = 0.0f;
+    }
+    bool isDay() const { return phase < glm::pi<float>(); }
+
+    // time lapse to a nice time of the night, or of the next day
+    void skipAhead(){
+        const bool day = skip > 0.0f ? !skipToDay : isDay();
+        skipToDay = !day;
+        const float target = SunPath::startPhase() - glm::half_pi<float>() + (day ? glm::pi<float>() : 0.0f);
+        skip = std::fmod(target - phase + 2.0f * glm::two_pi<float>(), glm::two_pi<float>());
+    }
+
+    void update(float dt){
+        dt = glm::clamp(dt, 0.0f, 0.25f);
+        if (skip > 0.0f){
+            // slows down at the end, and for the sunset
+            const float height = std::fabs(SunPath::direction(phase).y);
+            const float speed = glm::mix(0.075f, 0.9f, glm::smoothstep(0.14f, 0.36f, height));
+            float step = std::min(std::min(0.05f + skip * 1.2f, speed) * dt, skip);
+            skip -= step;
+            setPhase(phase + step);
+        }
+        else if (running)
+            setPhase(phase + glm::two_pi<float>() * dt / (std::max(minutesPerDay, 0.1f) * 60.0f));
+    }
+
+private:
+    float phase = SunPath::startPhase();
+    float skip = 0.0f; // angle still to go
+    bool skipToDay = false;
+
+    void setPhase(float p){
+        phase = std::fmod(p, glm::two_pi<float>());
+        if (phase < 0.0f) phase += glm::two_pi<float>();
+    }
+};
+
+#endif

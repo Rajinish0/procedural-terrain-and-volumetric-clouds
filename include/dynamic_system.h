@@ -8,6 +8,7 @@
 #include <glm/gtc/type_ptr.hpp>
 #include "airplane.h"
 #include "framebuffer.h"
+#include "lighting.h"
 
 class DynamicSystem{
 public:
@@ -19,6 +20,8 @@ public:
     void update(float dt);
     void draw(FrameBuffer& fbo);
     void addConfigParamsToImgui();
+
+    void setLighting(const Lighting& lighting);
 
     // silhouette of the airplane in the alpha channel, and the matrix that looks along the sunlight
     GLuint getShadowTexture() const { return shadowTexture; }
@@ -46,7 +49,7 @@ public:
     float moveFac;
     float moveVel = 0.015f;
     bool drawWater = true;
-    glm::vec3 sunDirection;
+    glm::vec3 sunDirection; // see Lighting::direction
     Shader shadowShader{"shaders/model-vshader.glsl", "shaders/model-fshader.glsl"};
     GLuint shadowFBO = 0, shadowTexture = 0;
     glm::mat4 shadowMatrix = glm::mat4(1.0f);

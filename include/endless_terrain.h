@@ -7,6 +7,7 @@
 #include "funcs.h"
 #include "debug.h"
 #include "perlin.h"
+#include "lighting.h"
 #include "camera.h"
 #include <thread>
 #include <map>
@@ -23,7 +24,7 @@
 const int SIZE = 241;
 const int chunkSize = SIZE - 1;
 const int LOD_STEPS[] = {1, 2, 4, 8}; // all divide chunkSize, otherwise a mesh ends before its chunk does
-const int LIGHT_SIZE = 61;            // resolution of the baked sun shadow / occlusion map of a chunk
+const int LIGHT_SIZE = 61;            // resolution of the horizon map of a chunk
 const float VIEW_RADIUS = 9.7f;       // in chunks, a bit more than FAR_VIEW
 const int UPLOADS_PER_DRAW = 6;       // limits the hitch when many chunks finish at once
 const float SCALE = 100.0f;
@@ -35,7 +36,8 @@ const float SCALE = 100.0f;
 
 struct _chunkData{
     VEC4_VEC heights_and_normals;
-    std::vector<glm::u8vec2> sun_and_occlusion; // LIGHT_SIZE * LIGHT_SIZE
+    // 3 layers of LIGHT_SIZE * LIGHT_SIZE, together SunPath::HORIZONS angles and the openness
+    std::vector<glm::u8vec4> horizons;
 
     _chunkData(VEC4_VEC heights_and_normals)
         :heights_and_normals(heights_and_normals){}
@@ -69,7 +71,7 @@ public:
 
     bool ready();
 
-    // height + normal on texture unit 1, baked light on unit 2
+    // height + normal on texture unit 1, horizon map on unit 2
     void bind();
 
     ~HeightMapWrapper();

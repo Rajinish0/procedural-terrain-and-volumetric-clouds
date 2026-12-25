@@ -39,8 +39,8 @@ CloudSystem::CloudSystem(Camera& camera,
         s->setInt("detailTexture", 5);
         s->setInt("cloudTexture", 6);
         s->setInt("cloudDistTexture", 7);
-        s->setVec3("sunDirection", sunDirection);
     }
+    setLighting(Lighting{});
     compositeShader.setInt("planeShadow", 8);
     compositeShader.setFloat("planeShadowSize", REngine::PLANE_SHADOW_SIZE);
     }
@@ -59,6 +59,13 @@ void CloudSystem::setSharedUniforms(ComputeShader& shader){
     shader.setFloat("higherScale", higherScale);
     shader.setFloat("SIGMA", sigma);
     shader.setFloat("HG", hg);
+}
+
+void CloudSystem::setLighting(const Lighting& lighting){
+    for (ComputeShader* s : {&computeShader, &compositeShader}){
+        s->use();
+        lighting.apply(*s);
+    }
 }
 
 void CloudSystem::setAirplaneShadow(GLuint texture, const glm::mat4& matrix){

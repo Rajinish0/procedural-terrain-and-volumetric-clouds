@@ -39,6 +39,13 @@ namespace game {
 	void Game::update(float dt){
 		params->terrainSystem.update(dt);
 
+		if (GLFWwindow* window = glfwGetCurrentContext()){
+			bool pressed = glfwGetKey(window, GLFW_KEY_N) == GLFW_PRESS;
+			if (pressed && !nightKeyDown) clock.skipAhead();
+			nightKeyDown = pressed;
+		}
+		clock.update(dt);
+
 		glm::vec2 p = 
 		{params->airplane.getPos().x,
 		 params->airplane.getPos().z};
@@ -53,6 +60,12 @@ namespace game {
 
 	void Game::draw(Shader &textShader, Shader &screenShader, Shader &spriteShader)
 	{        
+
+		Lighting lighting = Lighting::at(clock.getPhase());
+		lighting.time = std::fmod((float)glfwGetTime(), 1000.0f);
+		params->airplane.addLights(lighting);
+		params->terrainSystem.setLighting(lighting);
+		params->cloudSystem.setLighting(lighting);
 
 		params->terrainSystem.draw(fbo);
 
@@ -124,7 +137,7 @@ namespace game {
 				glfwGetTime()*2.0f
 			), -1., 1., 0.9, 1.)
 
-			, params->coordsTextColor, 
+			, glm::mix(params->coordsTextColor, glm::vec3(0.62f, 0.74f, 0.90f), lighting.night), 
 			TextRenderer::CENTER
 			);
 
@@ -154,6 +167,7 @@ namespace game {
 
 
 		spriteShader.use();
+		spriteShader.setFloat("night", lighting.night);
 		glm::vec3 pos = glm::vec3(700.0f, 500.0f, 0.0f);
 		params->spriteRenderer.draw(circleSprite, spriteShader, pos);
 
@@ -172,6 +186,13 @@ namespace game {
 	}
 
 	void Game::addConfigParamsToImgui(){
+		float hours = clock.getHours();
+		char label[16];
+		std::snprintf(label, sizeof(label), "%02d:%02d", (int)hours, (int)(hours * 60.0f) % 60);
+		if (ImGui::SliderFloat("Time of Day", &hours, 0.0f, 23.99f, label))
+			clock.setHours(hours);
+		ImGui::Checkbox("Time Passes", &clock.running);
+		ImGui::SliderFloat("Minutes per Day", &clock.minutesPerDay, 1.0f, 60.0f);
 		// ImGui::ColorEdit3("Text Color", &params->coordsTextColor[0]);
 		// ImGui::ColorEdit3("Target Text Color", &params->tCoordsTextColor[0]);
 	}

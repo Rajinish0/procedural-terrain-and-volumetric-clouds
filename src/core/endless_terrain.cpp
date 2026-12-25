@@ -4,47 +4,69 @@
 
 
 /*
-Marches the height field towards the sun (x) and compares the surroundings with the point itself (y).
+For every point: how high do the mountains rise in the directions where the sun and the moon can be?
+A point is in the shadow when they are lower than that, so the shadows can move without baking again.
 Works on world positions only, so neighbouring chunks agree on their shared edge.
 */
-static std::vector<glm::u8vec2> bakeLight(const Perlin2d& perlin, int size, glm::vec2 center, float scale){
+static std::vector<glm::u8vec4> bakeHorizons(const Perlin2d& perlin, int size, glm::vec2 center, float scale){
 	const float unit = SCALE / chunkSize; // world units per grid cell
-	const glm::vec3 sun = REngine::SUN_DIRECTION;
-	const glm::vec2 sunXZ = glm::normalize(glm::vec2(sun.x, sun.z));
-	const float sunSlope = sun.y / glm::length(glm::vec2(sun.x, sun.z));
 	const float maxH = REngine::MAX_TERRAIN_HEIGHT;
+	const float REACH = 260.0f, CELL = 2.5f;
 
 	auto height = [&](glm::vec2 world, int octaves){
 		glm::vec2 p = world / unit * scale;
 		return perlin.terrainHeight(p.x, p.y, octaves) * maxH;
 	};
 
-	std::vector<glm::u8vec2> light(LIGHT_SIZE * LIGHT_SIZE);
+	// the same places are needed again and again, so look them up in a grid
+	const glm::vec2 middle = center * unit;
+	const float half = 0.5f * (float)(size - 1) * unit + REACH + CELL;
+	const glm::ivec2 first(glm::floor((middle - half) / CELL));
+	const int n = (int)std::ceil(2.0f * half / CELL) + 3;
+	std::vector<float> grid(n * n);
+	for (int i = 0; i < n; ++i)
+		for (int j = 0; j < n; ++j)
+			grid[i * n + j] = height(glm::vec2(first + glm::ivec2(j, i)) * CELL, 4);
+	auto lookUp = [&](glm::vec2 world){
+		glm::vec2 p = world / CELL - glm::vec2(first);
+		int j = (int)p.x, i = (int)p.y;
+		float fx = p.x - j, fy = p.y - i;
+		const float* g = &grid[i * n + j];
+		return (g[0] * (1 - fx) + g[1] * fx) * (1 - fy) + (g[n] * (1 - fx) + g[n + 1] * fx) * fy;
+	};
+
+	glm::vec2 directions[SunPath::HORIZONS];
+	for (int k = 0; k < SunPath::HORIZONS; ++k)
+		directions[k] = SunPath::compassDirection(glm::pi<float>() * k / (SunPath::HORIZONS - 1));
+
+	std::vector<glm::u8vec4> horizons(3 * LIGHT_SIZE * LIGHT_SIZE);
 	for (int i = 0; i < LIGHT_SIZE; ++i){
 		for (int j = 0; j < LIGHT_SIZE; ++j){
 			glm::vec2 cell((float)j / (LIGHT_SIZE - 1) - 0.5f, 0.5f - (float)i / (LIGHT_SIZE - 1));
 			glm::vec2 world = (center + cell * (float)(size - 1)) * unit;
 			float h = height(world, 5);
+			const int texel = funcs::flatten(i, j, LIGHT_SIZE);
+			auto store = [&](int channel, float value){
+				horizons[(channel / 4) * LIGHT_SIZE * LIGHT_SIZE + texel][channel % 4] = (glm::u8)(value * 255.0f + 0.5f);
+			};
 
-			float lit = 1.0f;
-			for (float t = 5.0f; t < 190.0f && lit > 0.0f; t *= 1.45f){
-				float ray = h + 1.0f + t * sunSlope;
-				if (ray > maxH) break;
-				lit = std::min(lit, 0.5f + (ray - height(world + sunXZ * t, 4)) / (2.0f + t * 0.12f));
+			for (int k = 0; k < SunPath::HORIZONS; ++k){
+				float slope = 0.0f;
+				for (float t = 4.0f; t < REACH; t *= 1.32f){
+					if (h + 1.0f + t * slope > maxH) break; // nothing is that high
+					slope = std::max(slope, (lookUp(world + directions[k] * t) - h - 1.0f) / t);
+				}
+				store(k, std::atan(slope) / glm::half_pi<float>());
 			}
 
 			float around = 0.0f;
 			const float r = 13.0f;
 			for (glm::vec2 o : {glm::vec2(r, 0), glm::vec2(-r, 0), glm::vec2(0, r), glm::vec2(0, -r)})
-				around += height(world + o, 4) * 0.25f;
-			float open = glm::clamp(0.8f - (around - h) / 22.0f, 0.25f, 1.0f);
-
-			lit = glm::clamp(lit, 0.0f, 1.0f);
-			lit = lit * lit * (3.0f - 2.0f * lit);
-			light[funcs::flatten(i, j, LIGHT_SIZE)] = glm::u8vec2(lit * 255.0f, open * 255.0f);
+				around += lookUp(world + o) * 0.25f;
+			store(SunPath::HORIZONS, glm::clamp(0.8f - (around - h) / 22.0f, 0.25f, 1.0f));
 		}
 	}
-	return light;
+	return horizons;
 }
 
 _chunkData generateChunkData(int size, glm::vec2 center = glm::vec2(0.0f)){
@@ -99,7 +121,7 @@ _chunkData generateChunkData(int size, glm::vec2 center = glm::vec2(0.0f)){
 			data.heights_and_normals[funcs::flatten(i, j, size)] = glm::vec4(height, norm.x, norm.y, norm.z);
 		} 
 	}
-	data.sun_and_occlusion = bakeLight(perlin, size, center, scale);
+	data.horizons = bakeHorizons(perlin, size, center, scale);
 	return data;
 }
 
@@ -194,7 +216,15 @@ void HeightMapWrapper::makeReady(){
 	const _chunkData& d = pending->data;
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 	upload(texture, GL_RGBA32F, size, GL_RGBA, GL_FLOAT, d.heights_and_normals.data());
-	upload(lightTexture, GL_RG8, LIGHT_SIZE, GL_RG, GL_UNSIGNED_BYTE, d.sun_and_occlusion.data());
+
+	glBindTexture(GL_TEXTURE_2D_ARRAY, lightTexture);
+	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, LIGHT_SIZE, LIGHT_SIZE, 3, 0, GL_RGBA, GL_UNSIGNED_BYTE, d.horizons.data());
+	glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+	glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 	glBindTexture(GL_TEXTURE_2D, 0);
 
@@ -215,7 +245,7 @@ void HeightMapWrapper::bind(){
 	glActiveTexture(GL_TEXTURE1);
 	glBindTexture(GL_TEXTURE_2D, texture);
 	glActiveTexture(GL_TEXTURE2);
-	glBindTexture(GL_TEXTURE_2D, lightTexture);
+	glBindTexture(GL_TEXTURE_2D_ARRAY, lightTexture);
 }
 
 HeightMapWrapper::~HeightMapWrapper(){

@@ -11,6 +11,7 @@ uniform vec4 planeNorm;
 out vec2 texCoord;
 out vec3 normal;
 out vec3 toCam;
+out vec3 position;
 
 void main()
 {
@@ -18,6 +19,7 @@ void main()
 	gl_ClipDistance[0] = dot(worldPos, planeNorm);
 	gl_Position = proj * view * worldPos;
 	texCoord = inptexCoord;
+	position = worldPos.xyz;
 	normal = inverse(transpose(mat3(model))) * normalC;
 	toCam = -transpose(mat3(view)) * view[3].xyz - worldPos.xyz;
 }

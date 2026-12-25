@@ -285,15 +285,41 @@ void Airplane::draw(Shader& shader) {
         pkt.draw(shader);
 }
 
-void Airplane::drawModel(Shader& shader) {
+glm::mat4 Airplane::modelMatrix() const{
     glm::mat4 rot = glm::toMat4(orient);
     glm::mat4 trans = glm::translate(glm::mat4(1.0f), pos);
     glm::mat4 localRot = glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
     glm::mat4 localScale = glm::scale(glm::mat4(1.0f), glm::vec3(0.5f));
-    shader.use();
-    shader.setMatrix("model", trans * rot * localRot * localScale);
+    return trans * rot * localRot * localScale;
+}
 
-    const glm::mat4 base = trans * rot * localRot * localScale;
+void Airplane::addLights(Lighting& lighting) const{
+    const float on = glm::smoothstep(0.35f, 0.75f, lighting.night);
+    const glm::mat4 model = modelMatrix();
+    auto place = [&model](glm::vec3 p){ return glm::vec3(model * glm::vec4(p, 1.0f)); };
+
+    // the strobe flashes twice in a row
+    float t = std::fmod(lighting.time, 1.4f);
+    float strobe = (t < 0.06f || (t > 0.18f && t < 0.24f)) ? 1.0f : 0.0f;
+
+    // red is always on the left and green on the right, so others can see where it is going
+    lighting.lampPos[0]   = place({-1.52f, 0.555f,  5.07f});
+    lighting.lampColor[0] = on * glm::vec3(1.0f, 0.06f, 0.03f);
+    lighting.lampPos[1]   = place({-1.52f, 0.555f, -5.07f});
+    lighting.lampColor[1] = on * glm::vec3(0.04f, 1.0f, 0.22f);
+    lighting.lampPos[2]   = place({ 2.75f, 1.26f,   0.0f});
+    lighting.lampColor[2] = on * strobe * glm::vec3(2.4f, 2.5f, 2.8f);
+
+    lighting.beamPos = place({-3.2f, -0.35f, 0.0f});
+    lighting.beamDir = glm::normalize(orient * glm::vec3(0.0f, -0.16f, -1.0f));
+    lighting.beamStrength = landingLight ? 5.0f * on : 0.0f;
+}
+
+void Airplane::drawModel(Shader& shader) {
+    const glm::mat4 base = modelMatrix();
+    shader.use();
+    shader.setMatrix("model", base);
+
     size_t next = 0; // parts are in the same order as the meshes
     for (size_t i = 0; i < meshes.size(); ++i){
         if (next == parts.size() || parts[next].mesh != i){
@@ -412,6 +438,7 @@ void Airplane::updateCameraFeatures(float dt) {
 
 void Airplane::addConfigParamsToImgui(){
     ImGui::Checkbox("Realistic Flight", &realistic);
+    ImGui::Checkbox("Landing Light", &landingLight);
     ImGui::SliderFloat("Camera Follow", &cameraFollow, 1.0f, 15.0f);
     ImGui::SliderFloat("Camera Distance", &cameraDistance, 5.0f, 25.0f);
     if (realistic){
@@ -450,6 +477,10 @@ void Airplane::updateProperties(){
         pitch = 0.1f;
     if (glfwGetKey(window->window, GLFW_KEY_SPACE) == GLFW_PRESS)
         dropPackage = true;
+
+    bool pressed = glfwGetKey(window->window, GLFW_KEY_L) == GLFW_PRESS;
+    if (pressed && !lightKeyDown) landingLight = !landingLight;
+    lightKeyDown = pressed;
 }
 
 void Airplane::resetProperties(){

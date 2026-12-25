@@ -211,7 +211,8 @@ int main() {
 	while (!window.shouldClose())
 	{
 		float t = glfwGetTime();
-		timeBetweenFrames = t - lT;
+		// loading must not count as flying time
+		timeBetweenFrames = std::min(t - lT, 0.1f);
 		lT = t;
 		fps = 1.0f/(timeBetweenFrames);
 		ImGui_ImplOpenGL3_NewFrame();

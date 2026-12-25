@@ -15,11 +15,15 @@ uniform sampler2D cloudDistTexture;
 uniform mat4 invProjMat;
 uniform mat4 invViewMat;
 uniform vec3 camPos;
-uniform vec3 sunDirection;
 uniform float far;
 uniform sampler2D planeShadow;      // silhouette of the airplane seen from the sun, in alpha
 uniform mat4 planeShadowMat;
 uniform float planeShadowSize;
+uniform vec3 lampPos[3];
+uniform vec3 lampColor[3];
+uniform float time;
+uniform vec3 sunDisc;
+uniform mat4 starRotation;
 
 const float NO_HIT = 10000.0;
 
@@ -48,10 +52,11 @@ vec4 upscaleClouds(ivec2 px, float dist){
 float cloudShadow(vec3 p){
     if (p.y > cloudBottom) return 1.0;
     float layer = cloudTop - cloudBottom;
+    vec3 toLight = sunDirection / max(sunDirection.y, 0.12);
     float sum = 0.0;
     for (int i = 0; i < 2; ++i){
         float y = cloudBottom + layer * (0.22 + 0.25 * float(i));
-        sum += cloudDensity(p + sunDirection * (y - p.y) / sunDirection.y, false);
+        sum += cloudDensity(p + toLight * (y - p.y), false);
     }
     return exp(-sum * 1.6);
 }
@@ -74,6 +79,84 @@ float airplaneShadow(vec3 p){
     return 1.0 - sum / 12.0;
 }
 
+float hash(vec3 p){
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
+
+// The sky is a cube around the camera with a grid on every side, and some cells have a star
+vec3 stars(vec3 dir){
+    float altitude = dir.y;
+    dir = mat3(starRotation) * dir;
+    vec3 a = abs(dir);
+    float side;
+    vec2 uv;
+    if (a.x > a.y && a.x > a.z){ side = dir.x > 0.0 ? 0.0 : 1.0; uv = dir.yz / a.x; }
+    else if (a.y > a.z)        { side = dir.y > 0.0 ? 2.0 : 3.0; uv = dir.xz / a.y; }
+    else                       { side = dir.z > 0.0 ? 4.0 : 5.0; uv = dir.xy / a.z; }
+
+    // a broad band with dark clouds of dust in it
+    float band = dot(dir, normalize(vec3(0.62, 0.36, -0.70)));
+    band = exp(-band * band * 16.0);
+    float dust = (textureLod(texture_clouds, dir * 0.55 + 0.3, 0.0).r - 0.70) / 0.25;
+    float milky = band * (0.25 + 0.75 * saturate(dust));
+
+    const float CELLS = 34.0;
+    vec2 cell = floor(uv * CELLS);
+    vec3 id = vec3(cell + 100.0, side * 17.0 + 3.0);
+    float chance = hash(id);
+    vec3 col = vec3(0.0);
+    if (chance < 0.34 + 0.45 * milky){
+        vec2 center = 0.15 + 0.7 * vec2(hash(id + 7.7), hash(id + 19.1));
+        float d = length(uv * CELLS - cell - center) / CELLS;
+        float magnitude = hash(id + 41.3);
+        float bright = 0.05 + 1.6 * pow(magnitude, 9.0);
+        float size = 0.0011 + 0.0007 * pow(magnitude, 12.0);
+        float twinkle = 1.0 + 0.35 * sin(time * (2.0 + 4.0 * chance) + chance * 400.0) * (1.0 - 0.6 * saturate(altitude));
+        vec3 tint = mix(vec3(1.0, 0.80, 0.62), vec3(0.72, 0.84, 1.0), hash(id + 63.9));
+        col = tint * bright * twinkle * exp(-d * d / (size * size));
+    }
+    col += vec3(0.050, 0.056, 0.080) * milky;
+    return col * smoothstep(0.02, 0.30, altitude);
+}
+
+// rgb and how much of the sky behind it is covered
+vec4 moon(vec3 dir){
+    vec3 center = -sunPosition;
+    const float RADIUS = 0.030;
+    vec3 right = normalize(cross(center, vec3(0.0, 1.0, 0.0)));
+    vec2 q = vec2(dot(dir, right), dot(dir, cross(right, center))) / RADIUS;
+    float r = length(q);
+    if (r > 1.05 || dot(dir, center) < 0.0) return vec4(0.0);
+    float spots = textureLod(texture_clouds, vec3(q * 0.10 + 0.37, 0.61), 0.0).r;
+    spots = smoothstep(0.66, 0.80, spots);
+    float limb = 0.80 + 0.20 * sqrt(saturate(1.0 - r * r));
+    return vec4(vec3(2.70, 2.75, 2.70) * mix(0.30, 1.0, spots) * limb, smoothstep(1.03, 0.96, r));
+}
+
+// position lights, and the beam of the landing light in the slightly misty air
+vec3 airplaneLights(vec3 dir, float dist, float noise){
+    vec3 col = vec3(0.0);
+    for (int i = 0; i < 3; ++i){
+        vec3 toLamp = lampPos[i] - camPos;
+        if (dot(toLamp, dir) <= 0.0 || length(toLamp) > dist + 0.25) continue;
+        float d = length(cross(dir, toLamp)); // from the ray to the lamp
+        col += lampColor[i] * (2.5 * exp(-d * d / 0.0025) + 0.0035 / (d * d + 0.012) * smoothstep(2.5, 0.0, d));
+    }
+    if (beamStrength > 0.0){
+        const int STEPS = 20;
+        float end = min(dist, 70.0), sum = 0.0;
+        for (int i = 0; i < STEPS; ++i){
+            vec3 v = camPos + dir * end * (float(i) + noise) / float(STEPS) - beamPos;
+            float d = length(v);
+            sum += smoothstep(0.970, 0.999, dot(v / d, beamDir)) / (1.0 + d * d / 90.0);
+        }
+        col += vec3(1.0, 0.92, 0.76) * beamStrength * sum * end / float(STEPS) * 0.0016;
+    }
+    return col;
+}
+
 vec3 toneMap(vec3 x){ // ACES fit by Krzysztof Narkowicz
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
@@ -94,20 +177,35 @@ void main(){
     if (depth < 1.0){
         col = texelFetch(sceneTexture, px, 0).rgb;
         vec3 p = camPos + dir * dist;
-        col *= mix(vec3(0.42, 0.47, 0.56), vec3(1.0), cloudShadow(p) * airplaneShadow(p));
-        col = mix(col, hazeColor(dir, sunDirection), hazeAmount(dist, far));
+        float lit = mix(1.0, cloudShadow(p) * airplaneShadow(p), lightStrength);
+        // these are shadows of the sun or moon, the landing light shines into them
+        float beam = beamLight(p, normalize(beamPos - p)).g * 0.7;
+        lit = mix(lit, 1.0, beam / (beam + sunColor.g * 0.5 + skyAmbient.g));
+        col *= mix(vec3(0.42, 0.47, 0.56), vec3(1.0), lit);
+        col = mix(col, hazeColor(dir), hazeAmount(dist, far));
     }
     else {
         dist = NO_HIT;
-        col = skyColor(dir, sunDirection);
-        col += SUN_COLOR * 6.0 * smoothstep(0.99945, 0.99975, dot(dir, sunDirection));
+        col = skyColor(dir);
+        col += sunDisc * 6.0 * smoothstep(0.99945, 0.99975, dot(dir, sunPosition)) * smoothstep(-0.05, -0.02, dir.y);
+        if (night > 0.0){
+            float visible = smoothstep(0.35, 1.0, night);
+            vec4 m = moon(dir) * visible;
+            col += stars(dir) * visible * (1.0 - m.a);
+            col = mix(col, m.rgb, m.a);
+        }
     }
 
     vec4 clouds = upscaleClouds(px, dist);
-    col = col * clouds.a + clouds.rgb;
+    // the ray marcher stops at 2 %, but the moon must not shine through a thick cloud
+    col = col * saturate((clouds.a - 0.025) / 0.975) + clouds.rgb;
+
+    float noise = fract(52.9829189 * fract(dot(vec2(px), vec2(0.06711056, 0.00583715))));
+    if (night > 0.0)
+        col += airplaneLights(dir, dist, noise);
 
     col = pow(toneMap(col * 0.80), vec3(1.0 / 2.2));
     // less than one step of 8 bit noise, prevents bands in the sky
-    col += (fract(52.9829189 * fract(dot(vec2(px), vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+    col += (noise - 0.5) / 255.0;
     imageStore(imgOutput, px, vec4(col, 1.0));
 }

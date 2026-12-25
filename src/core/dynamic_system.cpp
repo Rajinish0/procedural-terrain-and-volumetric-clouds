@@ -16,11 +16,9 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
             shader.use();
             shader.setFloat("maxHeight", maxHeight);
             shader.setFloat("waterHeight", waterHeight);
-            shader.setVec3("sunDirection", sunDirection);
             shader.setInt("noiseMap", 3);
 
             airplaneShader.use();
-            airplaneShader.setVec3("sunDirection", sunDirection);
 
             normalShader.use();
             normalShader.setFloat("maxHeight", maxHeight);
@@ -33,7 +31,8 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
             waterShader.setInt("depthMap", 4);
             waterShader.setFloat("near", REngine::NEAR_VIEW);
             waterShader.setFloat("far", REngine::FAR_VIEW);
-            waterShader.setVec3("sunDirection", sunDirection);
+
+            setLighting(Lighting{});
         }
 
 void DynamicSystem::update(float dt){
@@ -42,6 +41,22 @@ void DynamicSystem::update(float dt){
         moveFac -= (int)moveFac;
 }
 
+
+void DynamicSystem::setLighting(const Lighting& lighting){
+    for (Shader* s : {&shader, &airplaneShader, &waterShader}){
+        s->use();
+        lighting.apply(*s);
+    }
+    sunDirection = lighting.direction;
+
+    // the 12th channel of the light map is something else
+    float weights[SunPath::HORIZONS];
+    lighting.horizonWeights(weights);
+    shader.use();
+    for (int i = 0; i < 3; ++i)
+        shader.setVec4("horizonWeights[" + std::to_string(i) + "]",
+                       glm::vec4(weights[4*i], weights[4*i + 1], weights[4*i + 2], i < 2 ? weights[4*i + 3] : 0.0f));
+}
 
 void DynamicSystem::createShadowTarget(){
     const int size = REngine::PLANE_SHADOW_RESOLUTION;

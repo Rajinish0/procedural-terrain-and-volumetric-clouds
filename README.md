@@ -2,6 +2,10 @@
 
 A hobby project now with claude on the driving seat, no longer requires an NVIDIA GPU.
 
+The same place in the morning, at noon, at sunset and at night:
+
+![The same view in the morning, at noon, at sunset and at night](docs/day-night.jpg)
+
 ## Build Instructions
 
 - install `vcpkg` (add it to your path too)

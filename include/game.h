@@ -12,6 +12,7 @@
 #include "camera.h"
 #include "dynamic_system.h"
 #include "cloud_system.h"
+#include "lighting.h"
 
 namespace game {
     struct GameParameters{
@@ -54,6 +55,8 @@ namespace game {
 
         void onDrop();
 
+        DayCycle clock;
+
         ~Game();
 
     private:
@@ -66,6 +69,7 @@ namespace game {
         std::shared_ptr<GameParameters> params;
         glm::vec2 targetCoords;
         bool dropped = false;
+        bool nightKeyDown = false;
         Sprite arrowSprite;
         Sprite circleSprite;
         Sprite targetSprite;

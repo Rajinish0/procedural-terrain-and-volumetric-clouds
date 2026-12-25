@@ -5,11 +5,13 @@
 in vec2 texCoord;
 in vec3 normal;
 in vec3 toCam;
+in vec3 position;
 out vec4 fcol;
 
 uniform sampler2D texture_diffuse1;
 uniform float opacity = 1.0;
-uniform vec3 sunDirection;
+uniform vec3 lampPos[3];   // position lights of the airplane
+uniform vec3 lampColor[3];
 
 // Motion blur: a fast part is drawn several times along its way,
 // and every pixel shows only one of these moments
@@ -35,14 +37,19 @@ void main()
 	vec3 V = normalize(toCam);
 	vec3 albedo = pow(tcol.rgb, vec3(2.2));
 
-	vec3 light = SUN_COLOR * max(dot(N, sunDirection), 0.0) + SKY_AMBIENT * (0.75 + 0.35 * N.y);
+	vec3 light = sunColor * max(dot(N, sunDirection), 0.0) + skyAmbient * (0.75 + 0.35 * N.y);
+	light += beamLight(position, N);
+	for (int i = 0; i < 3; ++i){
+		vec3 d = lampPos[i] - position;
+		light += lampColor[i] * 0.05 / (dot(d, d) + 0.05);
+	}
 	vec3 col = albedo * light;
 
 	// glossy paint
 	float fresnel = 0.04 + 0.5 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
 	vec3 R = reflect(-V, N);
-	col += skyColor(R, sunDirection) * fresnel * (0.5 + 0.5 * N.y);
-	col += SUN_COLOR * pow(max(dot(R, sunDirection), 0.0), 60.0) * 0.5;
+	col += skyColor(R) * fresnel * (0.5 + 0.5 * N.y);
+	col += sunColor * pow(max(dot(R, sunDirection), 0.0), 60.0) * 0.5;
 
 	fcol = vec4(col, finAlpha);
 }

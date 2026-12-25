@@ -10,6 +10,7 @@
 #include "shader.h"
 #include "engine_consts.h"
 #include "framebuffer.h"
+#include "lighting.h"
 
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
@@ -38,6 +39,8 @@ public:
     void update(FrameBuffer& fbo);
 
     void draw(Shader& shader);
+
+    void setLighting(const Lighting& lighting);
 
     // see DynamicSystem::getShadowTexture
     void setAirplaneShadow(GLuint texture, const glm::mat4& matrix);
