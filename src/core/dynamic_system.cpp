@@ -7,7 +7,7 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
         waterShader(waterShader), airplane(airplane), terrain(camera), waterHeight(waterHeight), 
         moveFac(0.0f), noiseTexture(funcs::genNoiseTexture()),
         normalMap("textures/normal_map.png", Texture::DIFFUSE, GL_REPEAT, GL_REPEAT),
-        sunDirection(sunDirection)
+        sunDirection(sunDirection), birds(waterHeight)
         {
             createShadowTarget();
             // alpha 0 marks "nothing but sky" for the water shader
@@ -32,22 +32,28 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
             waterShader.setFloat("near", REngine::NEAR_VIEW);
             waterShader.setFloat("far", REngine::FAR_VIEW);
 
+            birdShader.use();
+            birdShader.setMatrix("proj", glm::perspective(glm::radians(45.0f), (float)REngine::WIDTH / REngine::HEIGHT,
+                                                          REngine::NEAR_VIEW, REngine::FAR_VIEW));
+
             setLighting(Lighting{});
         }
 
 void DynamicSystem::update(float dt){
         airplane.update(dt);
+        birds.update(dt, airplane.getPos(), sunHeight);
         moveFac += moveVel * dt;
         moveFac -= (int)moveFac;
 }
 
 
 void DynamicSystem::setLighting(const Lighting& lighting){
-    for (Shader* s : {&shader, &airplaneShader, &waterShader}){
+    for (Shader* s : {&shader, &airplaneShader, &waterShader, &birdShader}){
         s->use();
         lighting.apply(*s);
     }
     sunDirection = lighting.direction;
+    sunHeight = lighting.sunPosition.y;
 
     // the 12th channel of the light map is something else
     float weights[SunPath::HORIZONS];
@@ -117,6 +123,15 @@ void DynamicSystem::drawAirplaneShadow(){
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
 }
 
+void DynamicSystem::drawBirds(bool reflected){
+    birdShader.use();
+    birdShader.setMatrix("view", camera.getView());
+    birdShader.setVec3("camPos", camera.position);
+    if (reflected)
+        birdShader.setVec4("planeNorm", glm::vec4(0.0f, 1.0f, 0.0f, -waterHeight));
+    birds.draw();
+}
+
 // the scene seen from below the water surface, everything under water is clipped
 void DynamicSystem::drawReflection(){
     const glm::vec3 position = camera.position;
@@ -141,6 +156,7 @@ void DynamicSystem::drawReflection(){
     airplaneShader.setMatrix("view", camera.getView());
     airplaneShader.setVec4("planeNorm", abovewater);
     airplane.draw(airplaneShader);
+    drawBirds(true);
 
     reflection.unBind();
     glDisable(GL_CLIP_DISTANCE0);
@@ -220,6 +236,7 @@ void DynamicSystem::draw(FrameBuffer& fbo){
     airplaneShader.use();
     airplaneShader.setMatrix("view", camera.getView());
     airplane.draw(airplaneShader);
+    drawBirds(false);
 
     fbo.unBind();
 }
@@ -227,6 +244,7 @@ void DynamicSystem::draw(FrameBuffer& fbo){
 void DynamicSystem::addConfigParamsToImgui()
 {
     ImGui::Checkbox("Draw Water", &drawWater);
+    ImGui::Checkbox("Birds", &birds.enabled);
     ImGui::Checkbox("Draw Normals", &drawNormals);
     ImGui::Checkbox("Line Mode", &lineMode);
 }

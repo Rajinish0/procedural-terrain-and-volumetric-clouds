@@ -9,6 +9,7 @@
 #include "airplane.h"
 #include "framebuffer.h"
 #include "lighting.h"
+#include "birds.h"
 
 class DynamicSystem{
 public:
@@ -32,6 +33,7 @@ private:
     void drawWaterPlane();
     void createShadowTarget();
     void drawAirplaneShadow();
+    void drawBirds(bool reflected);
 
 public:
     Camera& camera;
@@ -53,6 +55,9 @@ public:
     Shader shadowShader{"shaders/model-vshader.glsl", "shaders/model-fshader.glsl"};
     GLuint shadowFBO = 0, shadowTexture = 0;
     glm::mat4 shadowMatrix = glm::mat4(1.0f);
+    Shader birdShader{"shaders/bird_v.glsl", "shaders/bird_f.glsl"};
+    Birds birds;
+    float sunHeight = 1.0f;
     bool drawNormals = false;
     bool lineMode = false;
 };
