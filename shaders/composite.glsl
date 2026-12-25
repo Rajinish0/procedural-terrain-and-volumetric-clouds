@@ -17,6 +17,9 @@ uniform mat4 invViewMat;
 uniform vec3 camPos;
 uniform vec3 sunDirection;
 uniform float far;
+uniform sampler2D planeShadow;      // silhouette of the airplane seen from the sun, in alpha
+uniform mat4 planeShadowMat;
+uniform float planeShadowSize;
 
 const float NO_HIT = 10000.0;
 
@@ -53,6 +56,24 @@ float cloudShadow(vec3 p){
     return exp(-sum * 1.6);
 }
 
+float airplaneShadow(vec3 p){
+    vec3 q = (planeShadowMat * vec4(p, 1.0)).xyz;
+    float behind = q.z * planeShadowSize; // distance from the airplane along the light
+    // almost every pixel stops here. The airplane doesn't shadow itself
+    if (max(abs(q.x), abs(q.y)) > 1.4 || behind < 2.8) return 1.0;
+
+    // the sun is a disc and not a point, so the edges get softer with the distance
+    float radius = (0.02 + behind * 0.0047) / (2.0 * planeShadowSize);
+    float lod = max(log2(radius * float(textureSize(planeShadow, 0).x) * 0.6), 0.0);
+    float sum = 0.0;
+    for (int i = 0; i < 12; ++i){
+        float a = float(i) * 2.39996;
+        vec2 offset = vec2(cos(a), sin(a)) * sqrt((float(i) + 0.5) / 12.0) * radius;
+        sum += textureLod(planeShadow, q.xy * 0.5 + 0.5 + offset, lod).a;
+    }
+    return 1.0 - sum / 12.0;
+}
+
 vec3 toneMap(vec3 x){ // ACES fit by Krzysztof Narkowicz
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
@@ -72,7 +93,8 @@ void main(){
     vec3 col;
     if (depth < 1.0){
         col = texelFetch(sceneTexture, px, 0).rgb;
-        col *= mix(vec3(0.42, 0.47, 0.56), vec3(1.0), cloudShadow(camPos + dir * dist));
+        vec3 p = camPos + dir * dist;
+        col *= mix(vec3(0.42, 0.47, 0.56), vec3(1.0), cloudShadow(p) * airplaneShadow(p));
         col = mix(col, hazeColor(dir, sunDirection), hazeAmount(dist, far));
     }
     else {

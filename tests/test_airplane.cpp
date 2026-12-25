@@ -73,3 +73,173 @@ TEST_F(AirplaneTest, CooldownPreventsRapidDrop) {
     airplane.update(0.1f);
     EXPECT_EQ(airplane.getPackets().size(), 0);
 }
+
+// holds the controls for a while
+static void fly(Airplane& airplane, float seconds, float pitch = 0.0f, float roll = 0.0f,
+                float throttle = 0.0f, float fps = 60.0f) {
+    for (int i = 0; i < (int)(seconds * fps + 0.5f); ++i) {
+        airplane.steer(pitch, roll, 0.0f, throttle);
+        airplane.update(1.0f / fps);
+    }
+}
+
+TEST_F(AirplaneTest, RealisticCruisesLevelWithoutInput) {
+    Airplane airplane = createAirplane();
+    fly(airplane, 10.0f);
+    EXPECT_NEAR(airplane.getPos().x, 0.0f, 0.1f);
+    EXPECT_NEAR(airplane.getPos().y, 0.0f, 1.0f);
+    EXPECT_NEAR(glm::length(airplane.getLinearVel()), REngine::CRUISE_SPEED, 1.0f);
+}
+
+TEST_F(AirplaneTest, RealisticHoldsTheBankAndTurns) {
+    Airplane airplane = createAirplane();
+    fly(airplane, 0.6f, 0.0f, 1.0f);
+    fly(airplane, 1.0f);
+    float bank = airplane.getBank();
+    EXPECT_GT(bank, glm::radians(REngine::AILERON_RATE * 0.6f * 0.8f)); // most of 0.6 s at full rate
+    EXPECT_LT(airplane.getDirection().x, -0.1f); // left
+    fly(airplane, 3.0f);
+    EXPECT_NEAR(airplane.getBank(), bank, glm::radians(3.0f));
+}
+
+TEST_F(AirplaneTest, RealisticDoesNotWobbleAfterInput) {
+    Airplane airplane = createAirplane();
+    fly(airplane, 0.6f, 0.5f, 1.0f);
+    fly(airplane, 1.0f);
+    float lastBank = airplane.getBank(), lastClimb = airplane.getClimb(), travelled = 0.0f;
+    float bank = lastBank, climb = lastClimb;
+    for (int i = 0; i < 180; ++i) {
+        fly(airplane, 1.0f / 60.0f);
+        travelled += std::fabs(airplane.getBank() - lastBank) + std::fabs(airplane.getClimb() - lastClimb);
+        lastBank = airplane.getBank();
+        lastClimb = airplane.getClimb();
+    }
+    // moving back and forth covers a longer way than the difference between start and end
+    float direct = std::fabs(lastBank - bank) + std::fabs(lastClimb - climb);
+    EXPECT_LT(travelled, direct + glm::radians(1.0f));
+}
+
+TEST_F(AirplaneTest, RealisticClimbingCostsSpeed) {
+    Airplane climbing = createAirplane(), diving = createAirplane();
+    fly(climbing, 0.8f, 1.0f);
+    fly(climbing, 3.0f);
+    fly(diving, 0.8f, -1.0f);
+    fly(diving, 3.0f);
+    EXPECT_LT(glm::length(climbing.getLinearVel()), REngine::CRUISE_SPEED - 4.0f);
+    EXPECT_GT(glm::length(diving.getLinearVel()), REngine::CRUISE_SPEED + 4.0f);
+}
+
+TEST_F(AirplaneTest, RealisticStallsAndRecovers) {
+    Airplane airplane = createAirplane();
+    bool stalled = false;
+    for (int i = 0; i < 480; ++i) {
+        fly(airplane, 1.0f / 60.0f, 1.0f, 0.0f, -1.0f);
+        stalled |= airplane.isStalling();
+        ASSERT_LT(std::fabs(airplane.getClimb()), glm::radians(REngine::MAX_CLIMB_ANGLE + 1.0f));
+    }
+    EXPECT_TRUE(stalled);
+    fly(airplane, 5.0f, 0.0f, 0.0f, 1.0f);
+    EXPECT_FALSE(airplane.isStalling());
+    EXPECT_GT(glm::length(airplane.getLinearVel()), 20.0f);
+}
+
+TEST_F(AirplaneTest, RealisticFliesTheSameAtAnyFrameRate) {
+    Airplane slow = createAirplane(), fast = createAirplane();
+    for (Airplane* airplane : {&slow, &fast}) {
+        float fps = airplane == &slow ? 20.0f : 200.0f;
+        fly(*airplane, 0.6f, 0.3f, 1.0f, 0.0f, fps);
+        fly(*airplane, 3.0f, 0.0f, 0.0f, 0.0f, fps);
+    }
+    EXPECT_GT(glm::dot(slow.getDirection(), fast.getDirection()), std::cos(glm::radians(5.0f)));
+    EXPECT_LT(glm::length(slow.getPos() - fast.getPos()), 6.0f);
+}
+
+// The model looks towards -X with +Y up and +Z on its left
+TEST_F(AirplaneTest, ControlSurfacesFollowTheInput) {
+    Airplane airplane = createAirplane();
+    auto moved = [&airplane](const char* part, glm::vec3 point) {
+        return glm::vec3(airplane.getPartTransform(part) * glm::vec4(point, 1.0f)) - point;
+    };
+    const glm::vec3 elevator(3.06f, -0.11f, 0.0f), rudder(3.0f, 1.0f, 0.0f),
+                    left(-0.3f, 0.3f, 2.5f), right(-0.3f, 0.3f, -2.5f); // rear edges
+
+    for (int i = 0; i < 60; ++i) {
+        airplane.steer(1.0f, 1.0f, 1.0f, 0.0f); // nose up, roll left, yaw left
+        airplane.update(1.0f / 60.0f);
+    }
+    EXPECT_GT(moved("profondeur", elevator).y, 0.05f);
+    EXPECT_GT(moved("direction", rudder).z, 0.05f);
+    EXPECT_GT(moved("flaperonG", left).y, 0.05f);
+    EXPECT_LT(moved("flaperonD", right).y, -0.05f);
+
+    fly(airplane, 2.0f);
+    EXPECT_NEAR(glm::length(moved("profondeur", elevator)), 0.0f, 0.001f);
+    EXPECT_NEAR(glm::length(moved("direction", rudder)), 0.0f, 0.001f);
+}
+
+TEST_F(AirplaneTest, PropellerTurnsAroundItsSpinner) {
+    Airplane airplane = createAirplane();
+    fly(airplane, 0.5f);
+    glm::mat4 before = airplane.getPartTransform("helice");
+    fly(airplane, 1.0f / 60.0f);
+    glm::mat4 after = airplane.getPartTransform("helice");
+
+    const glm::vec4 hub(-2.95f, -0.102f, 0.0f, 1.0f), blade(-2.95f, 0.72f, 0.0f, 1.0f);
+    EXPECT_NEAR(glm::length(after * hub - hub), 0.0f, 0.01f);
+    EXPECT_GT(glm::length(after * blade - before * blade), 0.1f);
+    EXPECT_EQ(after, airplane.getPartTransform("bol"));
+}
+
+// angle by which the camera is not behind the plane, in degrees
+static float cameraOffset(Airplane& airplane, Camera& camera) {
+    glm::vec3 nose = airplane.getDirection();
+    return glm::degrees(std::acos(glm::clamp(glm::dot(
+        glm::normalize(glm::vec2(nose.x, nose.z)),
+        glm::normalize(glm::vec2(camera.direction.x, camera.direction.z))), -1.0f, 1.0f)));
+}
+
+TEST_F(AirplaneTest, CameraSwingsBehindThePlane) {
+    Airplane airplane = createAirplane();
+    Camera camera;
+    airplane.mount(&camera);
+    fly(airplane, 0.1f);
+    EXPECT_NEAR(cameraOffset(airplane, camera), 0.0f, 0.1f);
+
+    fly(airplane, 0.8f, 0.0f, 1.0f);
+    fly(airplane, 2.0f);
+    EXPECT_GT(cameraOffset(airplane, camera), 4.0f); // the turn is visible
+    EXPECT_LT(cameraOffset(airplane, camera), 25.0f);
+
+    fly(airplane, 0.8f, 0.0f, -1.0f); // level again
+    fly(airplane, 4.0f);
+    EXPECT_LT(cameraOffset(airplane, camera), 1.0f);
+}
+
+TEST_F(AirplaneTest, CameraKeepsThePlaneInPlace) {
+    Airplane airplane = createAirplane();
+    Camera camera;
+    airplane.mount(&camera);
+    for (int i = 0; i < 400; ++i) {
+        // irregular frame times, turning and looking around
+        airplane.steer(0.2f, i < 60 ? 1.0f : 0.0f, 0.0f, 0.0f);
+        if (i > 200) airplane.lookAround(1.0f, 0.3f);
+        airplane.update(i % 7 == 0 ? 0.05f : 0.012f);
+        glm::vec3 seen = camera.getView() * glm::vec4(airplane.getPos() + glm::vec3(0.0f, REngine::CAMERA_HEIGHT, 0.0f), 1.0f);
+        ASSERT_NEAR(seen.x, 0.0f, 0.01f);
+        ASSERT_NEAR(seen.y, 0.0f, 0.01f);
+        ASSERT_LT(seen.z, -5.0f);
+    }
+}
+
+TEST_F(AirplaneTest, CameraReturnsAfterLookingAround) {
+    Airplane airplane = createAirplane();
+    Camera camera;
+    airplane.mount(&camera);
+    fly(airplane, 0.1f);
+    airplane.lookAround(120.0f, 500.0f);
+    fly(airplane, 0.5f);
+    EXPECT_NEAR(cameraOffset(airplane, camera), 120.0f, 1.0f);
+    EXPECT_LE(camera.pitch, 45.0f);
+    fly(airplane, 6.0f);
+    EXPECT_LT(cameraOffset(airplane, camera), 1.0f);
+}

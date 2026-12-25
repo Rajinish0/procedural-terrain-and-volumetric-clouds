@@ -39,6 +39,9 @@ public:
 
     void draw(Shader& shader);
 
+    // see DynamicSystem::getShadowTexture
+    void setAirplaneShadow(GLuint texture, const glm::mat4& matrix);
+
     void addConfigParamsToImgui();
 
 private:
@@ -56,6 +59,8 @@ private:
            detailTextureId,
            shapeTextureId;
     Plane plane;
+    GLuint planeShadowT = 0;
+    glm::mat4 planeShadowMat = glm::mat4(1.0f);
 
     // fills the three noise textures with shaders/cloud_noise.glsl
     void generateNoise();

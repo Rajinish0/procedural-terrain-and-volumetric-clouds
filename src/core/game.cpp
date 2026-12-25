@@ -95,6 +95,8 @@ namespace game {
 		// arrowSprite.draw(spriteShader);
 		// fbo.unBind();
 
+		params->cloudSystem.setAirplaneShadow(params->terrainSystem.getShadowTexture(),
+											  params->terrainSystem.getShadowMatrix());
 		params->cloudSystem.update(fbo);
 		params->cloudSystem.draw(screenShader);
 

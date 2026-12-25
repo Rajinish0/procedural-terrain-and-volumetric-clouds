@@ -41,11 +41,15 @@ public:
     void update(float dt);
 
     void draw(Shader& shader);
+    void drawModel(Shader& shader); // without the packets
 
     void mount(Camera *camera);
 
     void attach(Window *window);
-    void updateCameraFeatures();
+    void updateCameraFeatures(float dt);
+
+    // turns the camera around the plane, in degrees. It returns by itself after a while
+    void lookAround(float yaw, float pitch);
 
     void addConfigParamsToImgui();
 
@@ -57,6 +61,25 @@ public:
           maxThrottle =  REngine::MAX_THROTTLE,
           inducedYawFactor = REngine::INDUCED_YAW_FACTOR,
           dragCoeff = 0.1f;
+
+    // false: the original controls, true: gravity, lift, drag and a throttle that stays where it is
+    bool realistic = true;
+    float aileronRate  = REngine::AILERON_RATE,
+          elevatorRate = REngine::ELEVATOR_RATE,
+          cameraFollow = REngine::CAMERA_FOLLOW,
+          cameraDistance = REngine::CAMERA_DISTANCE;
+
+    // Steers for the next update like the keyboard does, everything in [-1, 1].
+    // Positive is nose up, left wing down, nose left and more throttle
+    void steer(float pitch, float roll, float yaw, float throttle);
+
+    float getEngine() const { return engine; }
+    float getBank() const;  // radians, positive when banked to the left
+    float getClimb() const; // radians, positive when the nose is above the horizon
+    bool isStalling() const { return stall > 0.3f; }
+
+    // how a part of the model (by the start of its name) is currently moved, in model space
+    glm::mat4 getPartTransform(const std::string& name) const;
 
     void bindOnDrop(std::function<void()> func);
 
@@ -82,6 +105,43 @@ private:
           pitch    =0.0f, 
           roll     =0.0f, 
           yaw      =0.0f;
+
+    // state of the realistic flight model
+    float engine = 0.5f, // position of the throttle lever
+          stall  = 0.0f; // 0: air flows smoothly around the wing, 1: no more
+    glm::vec3 surfaces = glm::vec3(0.0f); // elevator, aileron, rudder. They need a moment to move
+    bool airborne = false;
+
+    // parts of the model that move
+    struct Part{
+        enum Type {ELEVATOR, RUDDER, LEFT_FLAPERON, RIGHT_FLAPERON, PROPELLER} type;
+        size_t mesh;
+        glm::vec3 pivot, axis;
+    };
+    std::vector<Part> parts;
+    glm::vec3 deflection = glm::vec3(0.0f); // elevator, aileron, rudder as drawn, in [-1, 1]
+    float propellerSpeed = 0.0f, // radians per second
+          propellerAngle = 0.0f,
+          propellerBlur  = 0.0f; // angle covered while the "shutter" is open
+    int frame = 0;
+
+    // chase camera, angles in radians
+    float cameraYaw = 0.0f, cameraPitch = 0.0f,
+          lookYaw   = 0.0f, lookPitch   = 0.0f, // added by the mouse
+          sinceLook = 0.0f,
+          cameraPull = 0.0f; // extra distance at high speed
+    bool cameraPlaced = false, dragging = false;
+    double dragX = 0.0, dragY = 0.0;
+
+    void readMouse();
+
+    void findParts();
+    void moveParts(float dt);
+    glm::mat4 partTransform(const Part& part, float propellerOffset = 0.0f) const;
+
+    void flyOriginal(float dt);
+    void flyRealistic(float dt);
+    void stepRealistic(float dt);
 
     void updateProperties();
 

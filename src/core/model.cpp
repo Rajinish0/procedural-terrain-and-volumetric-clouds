@@ -30,6 +30,7 @@ void Model::processNode(aiNode* node, const aiScene* scene) {
 	for (int i = 0; i < node->mNumMeshes; ++i) {
 		aiMesh* mesh = scene->mMeshes[node->mMeshes[i]];
 		meshes.emplace_back(processMesh(mesh, scene));
+		meshNames.emplace_back(mesh->mName.C_Str());
 	}
 
 	for (int i = 0; i < node->mNumChildren; ++i) {

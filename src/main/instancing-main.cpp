@@ -164,7 +164,8 @@ int main() {
 	Airplane myAirPlane {airplaneParams};
 
 
-	myAirPlane.setPos(glm::vec3(0.0f, 40.0f, 0.0f));
+	// above the fjord, there is no mountain straight ahead for a while
+	myAirPlane.setPos(glm::vec3(-100.0f, 40.0f, 0.0f));
 	myAirPlane.mount(&camera);
 	myAirPlane.attach(&window);
 

@@ -99,3 +99,15 @@ TEST(CameraTest, ViewMatrixDirectionMatchesCameraFront) {
     EXPECT_NEAR(glm::dot(camForwardInView, -forward), 1.0f, 0.001f);
 }
 
+// otherwise the field of view (and the size of the sun) changes when looking up
+TEST(CameraTest, ViewMatrixDoesNotScale) {
+    Camera cam(0.1f);
+    for (float pitch : {-45.0f, -20.0f, 0.0f, 30.0f, 45.0f}) {
+        cam.setPitch(pitch);
+        cam.updateDirection();
+        glm::mat3 rotation(cam.getView());
+        for (int i = 0; i < 3; ++i)
+            EXPECT_NEAR(glm::length(rotation[i]), 1.0f, EPSILON) << "pitch " << pitch;
+        EXPECT_NEAR(glm::determinant(rotation), 1.0f, EPSILON);
+    }
+}

@@ -15,6 +15,7 @@ public:
 	Model(std::string path);
 	void draw(Shader& shader);
 	std::vector<Mesh> meshes;
+	std::vector<std::string> meshNames; // same order as meshes
 
 private:
 	std::string directory;

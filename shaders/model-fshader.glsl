@@ -11,8 +11,21 @@ uniform sampler2D texture_diffuse1;
 uniform float opacity = 1.0;
 uniform vec3 sunDirection;
 
+// Motion blur: a fast part is drawn several times along its way,
+// and every pixel shows only one of these moments
+uniform int blurSteps = 1;
+uniform int blurStep = 0;
+uniform float blurSeed = 0.0;
+
 void main()
 {
+	if (blurSteps > 1){
+		vec2 p = gl_FragCoord.xy + 5.588238 * blurSeed;
+		float noise = fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+		if (int(noise * float(blurSteps)) != blurStep)
+			discard;
+	}
+
 	vec4 tcol = texture(texture_diffuse1, texCoord);
 	float finAlpha = tcol.a * opacity;
 	if (finAlpha < 0.5)

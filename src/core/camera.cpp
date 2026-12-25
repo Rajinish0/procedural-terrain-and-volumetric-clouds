@@ -12,8 +12,8 @@ Camera::Camera(float sensitivity)
 
 glm::vec3 Camera::getRight() {
 	
-	glm::vec3 s = glm::cross(direction, up);
-	return s;
+	// without normalizing, the view matrix would zoom out when the camera is pitched
+	return glm::normalize(glm::cross(direction, up));
 }
 
 glm::vec3 Camera::getFront()

@@ -41,6 +41,8 @@ CloudSystem::CloudSystem(Camera& camera,
         s->setInt("cloudDistTexture", 7);
         s->setVec3("sunDirection", sunDirection);
     }
+    compositeShader.setInt("planeShadow", 8);
+    compositeShader.setFloat("planeShadowSize", REngine::PLANE_SHADOW_SIZE);
     }
 
 void CloudSystem::setSharedUniforms(ComputeShader& shader){
@@ -59,6 +61,11 @@ void CloudSystem::setSharedUniforms(ComputeShader& shader){
     shader.setFloat("HG", hg);
 }
 
+void CloudSystem::setAirplaneShadow(GLuint texture, const glm::mat4& matrix){
+    planeShadowT = texture;
+    planeShadowMat = matrix;
+}
+
 void CloudSystem::update(FrameBuffer& fbo){
     glDisable(GL_BLEND);
 
@@ -73,6 +80,7 @@ void CloudSystem::update(FrameBuffer& fbo){
     bind(5, GL_TEXTURE_3D, detailTextureId);
     bind(6, GL_TEXTURE_2D, cloudT);
     bind(7, GL_TEXTURE_2D, cloudDistT);
+    bind(8, GL_TEXTURE_2D, planeShadowT);
 
     auto dispatch = [](unsigned int width, unsigned int height){
         glDispatchCompute((width + 15) / 16, (height + 15) / 16, 1);
@@ -85,6 +93,7 @@ void CloudSystem::update(FrameBuffer& fbo){
     dispatch(REngine::WIDTH/2, REngine::HEIGHT/2);
 
     setSharedUniforms(compositeShader);
+    compositeShader.setMatrix("planeShadowMat", planeShadowMat);
     glBindImageTexture(0, compT, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
     dispatch(REngine::WIDTH, REngine::HEIGHT);
 }

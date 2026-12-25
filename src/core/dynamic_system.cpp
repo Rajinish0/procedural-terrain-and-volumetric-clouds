@@ -6,8 +6,10 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
         :camera(camera), shader(shader), normalShader(normalShader), airplaneShader(airplaneShader),
         waterShader(waterShader), airplane(airplane), terrain(camera), waterHeight(waterHeight), 
         moveFac(0.0f), noiseTexture(funcs::genNoiseTexture()),
-        normalMap("textures/normal_map.png", Texture::DIFFUSE, GL_REPEAT, GL_REPEAT)
+        normalMap("textures/normal_map.png", Texture::DIFFUSE, GL_REPEAT, GL_REPEAT),
+        sunDirection(sunDirection)
         {
+            createShadowTarget();
             // alpha 0 marks "nothing but sky" for the water shader
             reflection.setClearColor(glm::vec4(0.0f));
 
@@ -40,6 +42,65 @@ void DynamicSystem::update(float dt){
         moveFac -= (int)moveFac;
 }
 
+
+void DynamicSystem::createShadowTarget(){
+    const int size = REngine::PLANE_SHADOW_RESOLUTION;
+    glGenTextures(1, &shadowTexture);
+    glBindTexture(GL_TEXTURE_2D, shadowTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    // no shadow outside
+    const float nothing[] = {0.0f, 0.0f, 0.0f, 0.0f};
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+    glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, nothing);
+
+    glGenFramebuffers(1, &shadowFBO);
+    glBindFramebuffer(GL_FRAMEBUFFER, shadowFBO);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, shadowTexture, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        std::cerr << "ERROR::FRAMEBUFFER:: Shadow framebuffer is not complete!" << std::endl;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+/*
+The sun is so far away that its light is parallel: whatever is behind the silhouette of the
+airplane, as seen from the sun, is in its shadow. composite.glsl looks that up for every pixel.
+*/
+void DynamicSystem::drawAirplaneShadow(){
+    const float size = REngine::PLANE_SHADOW_SIZE;
+    const glm::vec3 center = airplane.getPos();
+    const glm::mat4 view = glm::lookAt(center + sunDirection * size, center, Y_AXIS);
+    const glm::mat4 proj = glm::ortho(-size, size, -size, size, 0.0f, 2.0f * size);
+    shadowMatrix = proj * view;
+
+    GLint viewport[4];
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    glViewport(0, 0, REngine::PLANE_SHADOW_RESOLUTION, REngine::PLANE_SHADOW_RESOLUTION);
+    glBindFramebuffer(GL_FRAMEBUFFER, shadowFBO);
+    glDisable(GL_CLIP_DISTANCE0);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    shadowShader.use();
+    shadowShader.setMatrix("view", view);
+    shadowShader.setMatrix("proj", proj);
+    airplane.drawModel(shadowShader);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, shadowTexture);
+    glGenerateMipmap(GL_TEXTURE_2D); // for soft edges
+
+    glEnable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+}
 
 // the scene seen from below the water surface, everything under water is clipped
 void DynamicSystem::drawReflection(){
@@ -105,6 +166,8 @@ void DynamicSystem::draw(FrameBuffer& fbo){
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glActiveTexture(GL_TEXTURE3);
     glBindTexture(GL_TEXTURE_2D, noiseTexture);
+
+    drawAirplaneShadow();
 
     if (drawWater && camera.position.y > waterHeight)
         drawReflection();

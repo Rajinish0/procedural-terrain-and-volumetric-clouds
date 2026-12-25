@@ -79,5 +79,13 @@ add_custom_command(
 	${CMAKE_CURRENT_BINARY_DIR}/resources
 )
 
+# the airplane tests load the real models from ../models
+add_custom_command(
+	TARGET ${PROJECT_NAME} POST_BUILD
+	COMMAND ${CMAKE_COMMAND} -E copy_directory
+	${CMAKE_SOURCE_DIR}/models
+	${CMAKE_CURRENT_BINARY_DIR}/models
+)
+
 # Optionally, if you need to enable test discovery, uncomment the following:
 # set_target_properties(${PROJECT_NAME} PROPERTIES ENABLE_TEST_DISCOVERY TRUE)
