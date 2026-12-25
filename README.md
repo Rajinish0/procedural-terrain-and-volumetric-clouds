@@ -40,3 +40,6 @@ You might need to fiddle with the CMakeLists.txt to include the path to your pac
 - parachute sound: https://www.zapsplat.com/music/parachute-deploy-open/
 - terrain colors: https://www.shadertoy.com/view/MdGfzh
 - water impl. inspiration: https://www.youtube.com/playlist?list=PLRIWtICgwaX23jiqVByUs0bqhnalNTNZh
+
+## 2026 Update:
+Switch the opus branch to see the beauty Claude conjured, I will keep this old code as the main branch akin to a piece in a museum.
