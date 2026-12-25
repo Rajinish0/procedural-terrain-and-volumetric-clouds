@@ -1,9 +1,6 @@
 #include "cloud_system.h"
 
-CloudSystem::CloudSystem(const std::string& high_texture_path, 
-    const std::string& detail_texture, 
-    const std::string& weather_texture, 
-    Camera& camera,
+CloudSystem::CloudSystem(Camera& camera,
     ComputeShader& computeShader,
     glm::vec3 boundingRectDims,
     float nearPlane,
@@ -21,102 +18,75 @@ CloudSystem::CloudSystem(const std::string& high_texture_path,
     )
     :camera(camera), computeShader(computeShader), cloudHeight(cloudHeight),
     densityThreshold(densityThreshold), scale(scale), weatherScale(weatherScale),
-    higherScale(higherScale), sigma(sigma), hg(hg), fbo(bgFBO)
+    higherScale(higherScale), sigma(sigma), hg(hg), fbo(bgFBO), boundingRectDims(boundingRectDims)
     {
-    weatherTextureId = funcs::loadWeatherData(weather_texture);
-    detailTextureId  = funcs::loadDetailTexture(detail_texture);
-    highTextureId    = funcs::loadGeneric3dTexture(high_texture_path);
-    setUpComputeTexture();
+    generateNoise();
 
-    computeShader.use();
-    computeShader.setVec3("bounding_rect.dims", boundingRectDims);
-    computeShader.setFloat("near", nearPlane);
-    computeShader.setFloat("far", farPlane);
-    computeShader.setMatrix("invProjMat", glm::inverse(proj));
-    computeShader.setInt("texture_diffuse1", 1);
-    computeShader.setInt("depthTexture", 2);
-    computeShader.setInt("texture_clouds", 3);
-    computeShader.setInt("weather_data", 4);
-    computeShader.setInt("detailTexture", 5);
-    computeShader.setVec3("sunDirection", sunDirection);
+    // the clouds are marched at half resolution and upscaled in the composite pass
+    compT      = createTarget(REngine::WIDTH, REngine::HEIGHT, GL_RGBA8);
+    cloudT     = createTarget(REngine::WIDTH/2, REngine::HEIGHT/2, GL_RGBA16F);
+    cloudDistT = createTarget(REngine::WIDTH/2, REngine::HEIGHT/2, GL_R32F);
+
+    for (ComputeShader* s : {&computeShader, &compositeShader}){
+        s->use();
+        s->setFloat("near", nearPlane);
+        s->setFloat("far", farPlane);
+        s->setMatrix("invProjMat", glm::inverse(proj));
+        s->setInt("sceneTexture", 1);
+        s->setInt("depthTexture", 2);
+        s->setInt("texture_clouds", 3);
+        s->setInt("weather_data", 4);
+        s->setInt("detailTexture", 5);
+        s->setInt("cloudTexture", 6);
+        s->setInt("cloudDistTexture", 7);
+        s->setVec3("sunDirection", sunDirection);
     }
+    }
+
+void CloudSystem::setSharedUniforms(ComputeShader& shader){
+    shader.use();
+    shader.setMatrix("invViewMat", glm::inverse(camera.getView()));
+    shader.setVec3("camPos", camera.position);
+    shader.setFloat("cloudBottom", cloudHeight - boundingRectDims.y / 2.0f);
+    shader.setFloat("cloudTop", cloudHeight + boundingRectDims.y / 2.0f);
+    shader.setFloat("noisePeriod", boundingRectDims.x);
+    shader.setVec3("wind", glm::vec3(0.0f, 0.0f, (float)glfwGetTime()*REngine::WIND_SPEED));
+    shader.setFloat("densityThreshold", densityThreshold);
+    shader.setFloat("scale", scale);
+    shader.setFloat("weatherScale", weatherScale);
+    shader.setFloat("higherScale", higherScale);
+    shader.setFloat("SIGMA", sigma);
+    shader.setFloat("HG", hg);
+}
 
 void CloudSystem::update(FrameBuffer& fbo){
     glDisable(GL_BLEND);
-    computeShader.use();
-    computeShader.setMatrix("invViewMat", glm::inverse(camera.getView()));
-    computeShader.setVec3("camPos", camera.position);
-    computeShader.setVec3("bounding_rect.pos", glm::vec3(camera.position.x, cloudHeight, camera.position.z));
-    computeShader.setVec3("offSet", glm::vec3(
-        camera.position.x,
-        0.0f, 
-        camera.position.z + (float)glfwGetTime()*REngine::WIND_SPEED
-    ));
 
-    computeShader.setFloat("densityThreshold", densityThreshold);
-    computeShader.setFloat("scale", scale);
-    computeShader.setFloat("weatherScale", weatherScale);
-    computeShader.setFloat("higherScale", higherScale);
-    computeShader.setFloat("SIGMA", sigma);
-    computeShader.setFloat("HG", hg);
+    auto bind = [](int unit, GLenum target, GLuint id){
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glBindTexture(target, id);
+    };
+    bind(1, GL_TEXTURE_2D, fbo.textureId);
+    bind(2, GL_TEXTURE_2D, fbo.depthTextureId);
+    bind(3, GL_TEXTURE_3D, shapeTextureId);
+    bind(4, GL_TEXTURE_2D, weatherTextureId);
+    bind(5, GL_TEXTURE_3D, detailTextureId);
+    bind(6, GL_TEXTURE_2D, cloudT);
+    bind(7, GL_TEXTURE_2D, cloudDistT);
 
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, compT);
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, fbo.textureId);
-    glActiveTexture(GL_TEXTURE2);
-    glBindTexture(GL_TEXTURE_2D, fbo.depthTextureId);
-    glActiveTexture(GL_TEXTURE3);
-    glBindTexture(GL_TEXTURE_3D, highTextureId);
-    glActiveTexture(GL_TEXTURE4);
-    glBindTexture(GL_TEXTURE_2D, weatherTextureId);
-    glActiveTexture(GL_TEXTURE5);
-    glBindTexture(GL_TEXTURE_3D, detailTextureId);
-    glDispatchCompute((unsigned int)std::ceil(800.0/16.0), 
-                        (unsigned int)std::ceil(600.0/16.0),
-                        1);
-    glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+    auto dispatch = [](unsigned int width, unsigned int height){
+        glDispatchCompute((width + 15) / 16, (height + 15) / 16, 1);
+        glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
+    };
 
-    // computeShader.use();
-    // computeShader.setMatrix(
-    //     "invViewMat",
-    //     glm::inverse(camera.getView())
-    // );
-    // computeShader.setVec3("camPos", camera.position);
-    // computeShader.setVec3("bounding_rect.pos", glm::vec3(camera.position.x, cloudHeight, camera.position.z));
-    // computeShader.setVec3("offSet", glm::vec3(
-    //     camera.position.x, 
-    //     0.0f,
-    //     camera.position.z + (float)glfwGetTime()*REngine::WIND_SPEED
-    // ));
+    setSharedUniforms(computeShader);
+    glBindImageTexture(0, cloudT, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+    glBindImageTexture(1, cloudDistT, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+    dispatch(REngine::WIDTH/2, REngine::HEIGHT/2);
 
-    // glDisable(GL_BLEND);
-    // glActiveTexture(GL_TEXTURE0);
-    // glBindTexture(GL_TEXTURE_2D, compT);
-    // computeShader.setFloat("densityThreshold", densityThreshold);
-    // computeShader.setFloat("scale", scale);
-    // computeShader.setFloat("weatherScale", weatherScale);
-    // computeShader.setFloat("higherScale", higherScale);
-    // computeShader.setFloat("SIGMA", sigma);
-    // computeShader.setFloat("HG", hg);
-    // // computeShader.setVec3("sunDirection", sunDirection);
-    // glActiveTexture(GL_TEXTURE1);
-    // glBindTexture(GL_TEXTURE_2D, fbo.textureId);
-    // glActiveTexture(GL_TEXTURE2);
-    // glBindTexture(GL_TEXTURE_2D, fbo.depthTextureId);
-    // glActiveTexture(GL_TEXTURE3);
-    // // glBindTexture(GL_TEXTURE_3D, ntId);
-    // glBindTexture(GL_TEXTURE_3D, highTextureId);
-    // glActiveTexture(GL_TEXTURE4);
-    // glBindTexture(GL_TEXTURE_2D, weatherTextureId);
-    // // glBindTexture(GL_TEXTURE_2D, weatherDataTexure);
-    // glActiveTexture(GL_TEXTURE5);
-    // glBindTexture(GL_TEXTURE_3D, detailTextureId);
-    // glDispatchCompute((unsigned int)std::ceil(800.0/16.0), 
-    //                   (unsigned int)std::ceil(600.0/16.0),
-    //                   1);
-    // glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
-
+    setSharedUniforms(compositeShader);
+    glBindImageTexture(0, compT, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
+    dispatch(REngine::WIDTH, REngine::HEIGHT);
 }
 
 
@@ -135,22 +105,59 @@ void CloudSystem::addConfigParamsToImgui(){
     ImGui::SliderFloat("HG", &hg, 0.0f, 1.0f);
     ImGui::SliderFloat("SIGMA", &sigma, 0.0f, 2.0f);
     ImGui::SliderFloat("Higher Scale", &higherScale, 0.0f, 20.0f);
-    ImGui::SliderFloat("Weather Scale", &weatherScale, 0.0f, 0.005f);
-    ImGui::SliderFloat("Cloud Height", &cloudHeight, 20.0f, 200.0f);
+    ImGui::SliderFloat("Weather Scale", &weatherScale, 0.0f, 1.0f);
+    ImGui::SliderFloat("Cloud Height", &cloudHeight, 20.0f, 300.0f);
 }
 
-void CloudSystem::setUpComputeTexture(){
-    glGenTextures(1, &compT);
+void CloudSystem::generateNoise(){
+    ComputeShader generator{"shaders/cloud_noise.glsl"};
+    generator.use();
+
+    auto createTexture = [](GLenum target, int size){
+        GLuint id;
+        glGenTextures(1, &id);
+        glBindTexture(target, id);
+        glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(target, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glTexParameteri(target, GL_TEXTURE_WRAP_R, GL_REPEAT);
+        if (target == GL_TEXTURE_3D) glTexStorage3D(target, 1, GL_RGBA8, size, size, size);
+        else                         glTexStorage2D(target, 1, GL_RGBA8, size, size);
+        return id;
+    };
+    auto fillVolume = [&](GLuint id, int size, int kind){
+        glBindImageTexture(0, id, 0, GL_TRUE, 0, GL_WRITE_ONLY, GL_RGBA8);
+        generator.setInt("kind", kind);
+        // one slice at a time, a single long dispatch could trigger the driver's timeout
+        for (int slice = 0; slice < size; ++slice){
+            generator.setInt("slice", slice);
+            glDispatchCompute(size / 8, size / 8, 1);
+        }
+    };
+
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, compT);
+    shapeTextureId   = createTexture(GL_TEXTURE_3D, 128);
+    detailTextureId  = createTexture(GL_TEXTURE_3D, 64);
+    weatherTextureId = createTexture(GL_TEXTURE_2D, 512);
+
+    fillVolume(shapeTextureId, 128, 0);
+    fillVolume(detailTextureId, 64, 1);
+    glBindImageTexture(1, weatherTextureId, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
+    generator.setInt("kind", 2);
+    glDispatchCompute(512 / 8, 512 / 8, 1);
+    glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
+}
+
+GLuint CloudSystem::createTarget(int width, int height, GLenum format){
+    GLuint id;
+    glGenTextures(1, &id);
+    glBindTexture(GL_TEXTURE_2D, id);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 800, 600, 0, GL_RGBA, 
-                GL_FLOAT, NULL);
-
-    glBindImageTexture(0, compT, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA32F);
+    glTexStorage2D(GL_TEXTURE_2D, 1, format, width, height);
     glBindTexture(GL_TEXTURE_2D, 0);
+    return id;
 }
-

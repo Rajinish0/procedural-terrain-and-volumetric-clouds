@@ -1,15 +1,9 @@
 #include "compute_shader.h"
+#include "shader.h"
 #include <exception>
 
 std::string ComputeShader::loadSource(std::string source) {
-	std::ifstream file{source};
-	if (!file) {
-		throw std::runtime_error("Could not load file " + source);
-	}
-
-	std::stringstream buffer;
-	buffer << file.rdbuf();
-	return buffer.str();
+	return Shader::loadSource(source);
 }
 
 ComputeShader::ComputeShader(std::string sourceCode) 

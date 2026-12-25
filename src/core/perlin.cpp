@@ -240,6 +240,57 @@ float Perlin2d::perlin(float x, float y) {
 	// return std::min(std::max(out, 0.0f), 1.0f);
 }
 
+glm::vec3 Perlin2d::noiseWithDerivative(float x, float y) const {
+	float fx = std::floor(x), fy = std::floor(y);
+	int xi = (int)fx & 255;
+	int yi = (int)fy & 255;
+	float xf = x - fx;
+	float yf = y - fy;
+
+	glm::vec2 ga = getGrad(perm[perm[xi    ] + yi    ]);
+	glm::vec2 gb = getGrad(perm[perm[xi + 1] + yi    ]);
+	glm::vec2 gc = getGrad(perm[perm[xi    ] + yi + 1]);
+	glm::vec2 gd = getGrad(perm[perm[xi + 1] + yi + 1]);
+
+	float a = ga.x * xf          + ga.y * yf;
+	float b = gb.x * (xf - 1.0f) + gb.y * yf;
+	float c = gc.x * xf          + gc.y * (yf - 1.0f);
+	float d = gd.x * (xf - 1.0f) + gd.y * (yf - 1.0f);
+
+	float u  = xf * xf * xf * (xf * (xf * 6.0f - 15.0f) + 10.0f);
+	float v  = yf * yf * yf * (yf * (yf * 6.0f - 15.0f) + 10.0f);
+	float du = 30.0f * xf * xf * (xf * (xf - 2.0f) + 1.0f);
+	float dv = 30.0f * yf * yf * (yf * (yf - 2.0f) + 1.0f);
+
+	float k = a - b - c + d;
+	glm::vec2 g = ga + u * (gb - ga) + v * (gc - ga) + u * v * (ga - gb - gc + gd);
+	return glm::vec3(
+		a + u * (b - a) + v * (c - a) + u * v * k,
+		g.x + du * (b - a + v * k),
+		g.y + dv * (c - a + u * k)
+	);
+}
+
+float Perlin2d::terrainHeight(float x, float y, int octaves) const {
+	float sum = 0.0f, amplitude = 1.0f;
+	glm::vec2 slope(0.0f);
+	for (int i = 0; i < octaves; ++i) {
+		glm::vec3 n = noiseWithDerivative(x, y);
+		// the first two octaves decide where the mountains are, only the rest is eroded
+		if (i >= 2) slope += glm::vec2(n.y, n.z) * 0.6f;
+		sum += amplitude * n.x / (1.0f + glm::dot(slope, slope));
+		amplitude *= 0.5f;
+		// doubling + rotating hides the grid alignment of the noise
+		float nx = i < 1 ? 2.0f * x : 1.6f * x - 1.2f * y;
+		y        = i < 1 ? 2.0f * y : 1.2f * x + 1.6f * y;
+		x = nx;
+	}
+	if (sum < 0.0f) return std::max(-0.4f, sum * 0.35f);
+	// flat valleys, steep peaks, softly limited to 1
+	float h = 1.25f * std::pow(sum, 1.65f);
+	return h < 0.7f ? h : 1.0f - 0.3f * std::exp(-(h - 0.7f) / 0.3f);
+}
+
 Perlin2d::~Perlin2d() {
 	// delete[] grads;
 }

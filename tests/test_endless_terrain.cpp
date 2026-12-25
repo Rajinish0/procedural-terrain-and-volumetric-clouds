@@ -40,6 +40,26 @@ TEST_F(EndlessTerrainTest, HeightMapWrapperReceivesDataCorrectly) {
 }
 
 
+// the mesh puts row i at z = (size - 1)/2 - i, the normals have to match that
+TEST(TerrainGenerationTest, NormalsPointAwayFromRisingGround) {
+    int size = 64;
+    auto chunk = generateChunkData(size, glm::vec2(1000.0f, 500.0f));
+    auto height = [&](int i, int j) {
+        return chunk.heights_and_normals[funcs::flatten(i, j, size)].x * REngine::MAX_TERRAIN_HEIGHT;
+    };
+
+    for (int i = 1; i < size - 1; ++i) {
+        for (int j = 1; j < size - 1; ++j) {
+            glm::vec4 hn = chunk.heights_and_normals[funcs::flatten(i, j, size)];
+            glm::vec3 normal = glm::vec3(hn.y, hn.z, hn.w) * 2.0f - 1.0f;
+            float dx = (height(i, j + 1) - height(i, j - 1)) / 2.0f;
+            float dz = (height(i - 1, j) - height(i + 1, j)) / 2.0f;
+            glm::vec3 expected = glm::normalize(glm::vec3(-dx, 1.0f, -dz));
+            ASSERT_GT(glm::dot(normal, expected), 0.97f) << "at row " << i << ", column " << j;
+        }
+    }
+}
+
 TEST(TerrainGenerationTest, AdjacentChunksAlignHorizontally) {
     int size = 241;
     float offset = size - 1;

@@ -335,6 +335,28 @@ namespace funcs{
 			}
 		}
 
+		/*
+		Skirt: the border once more with y = -1, which the vertex shader pulls down.
+		It covers the cracks between neighbouring chunks that use a different LOD.
+		*/
+		std::vector<int> border;
+		for (int k = 0; k < sz - 1; ++k) border.push_back(flatten(0, k, sz));
+		for (int k = 0; k < sz - 1; ++k) border.push_back(flatten(k, sz - 1, sz));
+		for (int k = sz - 1; k > 0; --k) border.push_back(flatten(sz - 1, k, sz));
+		for (int k = sz - 1; k > 0; --k) border.push_back(flatten(k, 0, sz));
+		unsigned int first = vertices.size(), n = border.size();
+		for (int index : border) {
+			Vertex v = vertices[index];
+			v.position.y = -1.0f;
+			vertices.push_back(v);
+		}
+		for (unsigned int k = 0; k < n; ++k) {
+			unsigned int next = (k + 1) % n;
+			for (unsigned int index : {(unsigned int)border[k], (unsigned int)border[next], first + k,
+									   (unsigned int)border[next], first + k, first + next})
+				indicies.push_back(index);
+		}
+
 		return Mesh(vertices, textures, indicies);
 	}
 
@@ -603,6 +625,65 @@ namespace funcs{
 
 		return tId;
 
+	}
+
+	GLuint genNoiseTexture(int size){
+		auto hash = [](int x, int y, int seed) {
+			uint32_t h = x * 374761393u + y * 668265263u + seed * 2147483647u;
+			h = (h ^ (h >> 13)) * 1274126177u;
+			return ((h ^ (h >> 16)) & 0xffff) / 65535.0f;
+		};
+		// value noise that repeats after `cells` cells
+		auto fbm = [&](float u, float v, int cells, int seed) {
+			float sum = 0.0f, amplitude = 0.5f;
+			for (int o = 0; o < 6; ++o, cells *= 2, amplitude *= 0.55f) {
+				float x = u * cells, y = v * cells;
+				int xi = (int)x, yi = (int)y;
+				float fx = x - xi, fy = y - yi;
+				fx = fx * fx * (3 - 2 * fx);
+				fy = fy * fy * (3 - 2 * fy);
+				int x1 = (xi + 1) % cells, y1 = (yi + 1) % cells;
+				sum += amplitude * lerp(lerp(hash(xi, yi, seed + o), hash(x1, yi, seed + o), fx),
+										lerp(hash(xi, y1, seed + o), hash(x1, y1, seed + o), fx), fy);
+			}
+			return sum;
+		};
+
+		std::vector<glm::vec2> noise(size * size);
+		glm::vec2 lo(1e9f), hi(-1e9f);
+		for (int i = 0; i < size; ++i) {
+			for (int j = 0; j < size; ++j) {
+				float u = (float)j / size, v = (float)i / size;
+				glm::vec2 n(fbm(u, v, 4, 1), fbm(u, v, 8, 50));
+				noise[flatten(i, j, size)] = n;
+				lo = glm::min(lo, n);
+				hi = glm::max(hi, n);
+			}
+		}
+		for (glm::vec2& n : noise) n = (n - lo) / (hi - lo);
+
+		std::vector<glm::u8vec4> data(size * size);
+		for (int i = 0; i < size; ++i) {
+			for (int j = 0; j < size; ++j) {
+				glm::vec2 n = noise[flatten(i, j, size)];
+				float dx = noise[flatten(i, (j + 1) % size, size)].x - noise[flatten(i, (j + size - 1) % size, size)].x;
+				float dy = noise[flatten((i + 1) % size, j, size)].x - noise[flatten((i + size - 1) % size, j, size)].x;
+				glm::vec4 texel(n, glm::vec2(dx, dy) * 3.0f + 0.5f);
+				data[flatten(i, j, size)] = glm::u8vec4(glm::clamp(texel, 0.0f, 1.0f) * 255.0f);
+			}
+		}
+
+		GLuint id;
+		glGenTextures(1, &id);
+		glBindTexture(GL_TEXTURE_2D, id);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, data.data());
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+		glGenerateMipmap(GL_TEXTURE_2D);
+		glBindTexture(GL_TEXTURE_2D, 0);
+		return id;
 	}
 
 	glm::vec2 genRandomCoords2d(float min, float max){

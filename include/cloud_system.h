@@ -18,10 +18,7 @@
 class CloudSystem{
 
 public:
-    CloudSystem(const std::string& high_texture_path, 
-                const std::string& detail_texture, 
-                const std::string& weather_texture, 
-                Camera& camera,
+    CloudSystem(Camera& camera,
                 ComputeShader& computeShader,
                 glm::vec3 boundingRectDims,
                 float nearPlane,
@@ -45,7 +42,9 @@ public:
     void addConfigParamsToImgui();
 
 private:
-    unsigned int compT;
+    unsigned int compT, cloudT, cloudDistT;
+    ComputeShader compositeShader{"shaders/composite.glsl"};
+    glm::vec3 boundingRectDims;
     Camera& camera;
     ComputeShader& computeShader;
     float cloudHeight;
@@ -55,10 +54,13 @@ private:
     FrameBuffer& fbo;
     GLuint weatherTextureId,
            detailTextureId,
-           highTextureId;
+           shapeTextureId;
     Plane plane;
 
-    void setUpComputeTexture();
+    // fills the three noise textures with shaders/cloud_noise.glsl
+    void generateNoise();
+    static GLuint createTarget(int width, int height, GLenum format);
+    void setSharedUniforms(ComputeShader& shader);
 };
 
 #endif

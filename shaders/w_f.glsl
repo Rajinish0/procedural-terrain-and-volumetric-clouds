@@ -1,104 +1,94 @@
 #version 430 core
 
-out vec4 fragcol;
+#include "common.glsl"
 
-in vec4 worldPos;
-in vec4 finPos;
-in vec2 tCoord;
-in float distFromCamera;
+in vec4 clipPos;
+in vec3 worldPos;
 
-const vec3 skycolor = vec3(0.86f, 0.82f, 0.78f);
-
-uniform sampler2D dudv;
-uniform sampler2D t1;
-uniform sampler2D t2;
+uniform sampler2D reflectionMap; // alpha 0 where only sky would be reflected
+uniform sampler2D refractionMap; // the scene without water
+uniform sampler2D depthMap;      // its depth
 uniform sampler2D normalMap;
-uniform sampler2D depthMap;
-uniform float moveFac;
-uniform vec3 planeNorm;
+uniform sampler2D noiseMap;
+uniform float near;
+uniform float far;
+uniform float moveFac; // runs from 0 to 1 and wraps, only use whole multiples of it as offset
 uniform vec3 camPos;
 uniform vec3 sunDirection;
 
-const float distortStrength = 0.05f;
-const float maxDist = 20.0f;
-float shineDamper = 30.0f;
-float reflectivity = 0.6f;
+out vec4 fragcol;
 
-vec3 applyFog(vec3 originalColor, float distance) {
-    float fogAmt = 1.0 - exp(-distance*.0004);
-    vec3 fogColor = vec3(0.529,0.708,0.922);//vec3(0.5, 0.6, 0.7);
-    return mix(originalColor, fogColor, fogAmt);
+const vec3 ABSORPTION = vec3(0.260, 0.070, 0.055);
+const vec3 DEEP_COLOR = vec3(0.012, 0.075, 0.095);
+
+float viewZ(float depth){
+    return 2.0 * near * far / (far + near - (2.0 * depth - 1.0) * (far - near));
 }
 
+vec2 ripple(vec2 uv){
+    return texture(normalMap, uv).rg * 2.0 - 1.0;
+}
 
 void main(){
+    vec3 toCam = camPos - worldPos;
+    float dist = length(toCam);
+    vec3 V = toCam / dist;
+    bool below = V.y < 0.0;
 
-    //vec2 distort = (texture(dudv, vec2(tCoord.x + moveFac, tCoord.y)).rg*2 - 1) * distortStrength;
-    //vec2 distort2 = (texture(dudv, vec2(-tCoord.x + moveFac, tCoord.y + moveFac)).rg*2 - 1) * distortStrength;
+    // --- surface: world space, so the waves don't travel with the camera
+    vec2 p = worldPos.xz;
+    vec2 slope = ripple(p / 23.0 + moveFac * vec2(1.0, 2.0)) * 0.45
+               + ripple(p.yx / 9.0 + moveFac * vec2(-4.0, 3.0)) * 0.35
+               + ripple(p / 97.0 + moveFac * vec2(-1.0, 0.0)) * 0.40;
+    float gust = texture(noiseMap, p / 420.0 + moveFac * vec2(1.0, 0.0)).r; // calm and windy areas
+    slope *= mix(0.05, 0.17, gust) / (1.0 + dist * 0.0045);
+    vec3 N = normalize(vec3(slope.x, 1.0, slope.y));
+    if (below) N = -N;
 
-    vec2 ndc = (finPos.xy/finPos.w)/2.0f + 0.5f;
-    vec2 refractTexCoords = vec2(ndc.x, ndc.y);
-    vec2 reflectTexCoords = vec2(ndc.x, -ndc.y);
+    // --- what is below
+    vec2 screen = clipPos.xy / clipPos.w * 0.5 + 0.5;
+    float rayPerZ = dist / clipPos.w;
+    float straight = max(viewZ(texture(depthMap, screen).r) - clipPos.w, 0.0) * rayPerZ;
+    vec2 refrUV = clamp(screen + slope * 0.35 * saturate(straight / 8.0), 0.001, 0.999);
+    float path = (viewZ(texture(depthMap, refrUV).r) - clipPos.w) * rayPerZ;
+    if (path < 0.0){ // that is something in front of the water
+        refrUV = screen;
+        path = straight;
+    }
+    vec3 floorColor = texture(refractionMap, refrUV).rgb;
+    vec3 through = exp(-ABSORPTION * path);
+    vec3 body = DEEP_COLOR * (0.55 + 0.75 * sunDirection.y);
+    vec3 refracted = floorColor * through + body * (1.0 - through);
 
-    float near = 0.1;
-    float far = 500.0;
-    float depth = texture(depthMap, refractTexCoords).r;
-    float floorDist = 2.0 * near * far / (far + near - (2.0 * depth - 1.0) * (far - near));
+    // --- what is above
+    vec3 R = reflect(-V, N);
+    R.y = abs(R.y);
+    vec3 reflected = skyColor(R, sunDirection);
+    float open = 1.0;
+    if (!below){
+        vec2 reflUV = clamp(vec2(screen.x, 1.0 - screen.y) + slope * vec2(0.5, 0.9), 0.001, 0.999);
+        vec4 mirror = texture(reflectionMap, reflUV);
+        open = 1.0 - mirror.a;
+        reflected = reflected * open + mirror.rgb;
+    }
 
-    depth = gl_FragCoord.z;
-    float waterDist = 2.0 * near * far / (far + near - (2.0 * depth - 1.0) * (far - near));
+    float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+    vec3 col = mix(refracted, reflected, fresnel);
 
-    float waterDepth = floorDist - waterDist;
+    // --- sun glitter
+    float s = max(dot(R, sunDirection), 0.0);
+    col += SUN_COLOR * open * (pow(s, 900.0) * 9.0 + pow(s, 90.0) * 0.35) * (0.15 + 0.85 * fresnel);
 
-    vec2 distortedCoord = texture(dudv, vec2(tCoord.x + moveFac, tCoord.y)).rg* 0.1;
-    distortedCoord = tCoord + vec2(distortedCoord.x, distortedCoord.y + moveFac);
-    //vec2 distortT = distort + distort2;
-    vec2 distortT = (texture(dudv, distortedCoord).rg * 2.0 - 1.0) * distortStrength * clamp(waterDepth/20.0f, 0.0, 1.0);
+    // --- foam where it gets shallow
+    float depth = straight * abs(V.y);
+    float bubbles = texture(noiseMap, p / 11.0 + moveFac * vec2(1.0, -1.0)).r * 0.6
+                  + texture(noiseMap, p.yx / 4.3 + moveFac * vec2(-2.0, 1.0)).g * 0.4;
+    float shore = saturate(1.0 - depth / 2.4);
+    float foam = smoothstep(0.60, 0.88, bubbles * 1.10 + shore * 0.32) * smoothstep(0.0, 0.35, shore);
+    foam *= smoothstep(420.0, 120.0, dist);
+    col = mix(col, vec3(0.78, 0.84, 0.86) * (SUN_COLOR * 0.22 + SKY_AMBIENT * 0.6), foam * 0.85);
 
-    vec4 normalMapColour = texture(normalMap, distortedCoord);
-    vec3 normal = vec3(normalMapColour.r * 2.0 - 1.0, 
-                       normalMapColour.b * 3.0, 
-                       normalMapColour.g * 2.0 - 1.0);
-    normal = normalize(normal);
-
-    vec3 diff = normalize(camPos - worldPos.xyz);
-    float d = max(dot(normal, diff), 0.0f);
-
-    
-    vec2 tC = ((finPos/finPos.w).xy + 1.0f)/2.0f;
-    vec2 reflect_c = vec2(tC.x, 1-tC.y);
-    vec2 refrect_c = tC;
-
-    reflect_c += distortT;
-    refrect_c += distortT;
-
-    reflect_c = clamp(reflect_c, 0.001, 0.999);
-    refrect_c = clamp(refrect_c, 0.001, 0.999);
-    float di = min(distFromCamera, maxDist);
-    float alpha = di / maxDist;
-
-
-    vec3 toCamera = normalize(camPos - worldPos.xyz);
-
-    vec3 reflectedLight = reflect(-sunDirection, normal);
-    float specular = max(dot(reflectedLight, toCamera), 0.0f);
-    specular = pow(specular, shineDamper);
-    vec3 specularHighlights = vec3(1.0f) * specular * reflectivity * clamp(waterDepth/5.0f, 0.0, 1.0);
-
-
-    // fragcol = mix(texture(t1, reflect_c), texture(t2, refrect_c), d);
-    // fragcol = mix(fragcol, vec4(0.0, 0.3, 0.5, 1.0), 0.2);
-    vec3 tempcol = mix(texture(t1, reflect_c), texture(t2, refrect_c), d).xyz;
-    // tempcol = mix(tempcol, vec3(0.0, 0.3, 0.5), 0.2);
-
-    vec3 shallowColor = vec3(0.3, 0.5, 0.6);
-    vec3 deepColor = vec3(0.0, 0.2, 0.3);
-    vec3 waterColor = mix(shallowColor, deepColor, clamp(waterDepth/20.0, 0.0, 1.0));
-    tempcol = mix(tempcol, waterColor, 0.3);
-    tempcol += specularHighlights;
-
-    float fin_alpha = clamp(waterDepth/5.0f, 0.0, 1.0);
-    // tempcol = mix(tempcol, skycolor, alpha);
-    // tempcol = (1-alpha)*tempcol + alpha*skycolor;
-    fragcol = vec4(tempcol, fin_alpha);
+    // no hard line where water and land meet
+    col = mix(texture(refractionMap, screen).rgb, col, smoothstep(0.0, 0.30, depth));
+    fragcol = vec4(col, 1.0);
 }

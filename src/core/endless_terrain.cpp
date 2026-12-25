@@ -1,6 +1,51 @@
 #include "endless_terrain.h"
 #include "BS_thread_pool.h"
+#include <algorithm>
 
+
+/*
+Marches the height field towards the sun (x) and compares the surroundings with the point itself (y).
+Works on world positions only, so neighbouring chunks agree on their shared edge.
+*/
+static std::vector<glm::u8vec2> bakeLight(const Perlin2d& perlin, int size, glm::vec2 center, float scale){
+	const float unit = SCALE / chunkSize; // world units per grid cell
+	const glm::vec3 sun = REngine::SUN_DIRECTION;
+	const glm::vec2 sunXZ = glm::normalize(glm::vec2(sun.x, sun.z));
+	const float sunSlope = sun.y / glm::length(glm::vec2(sun.x, sun.z));
+	const float maxH = REngine::MAX_TERRAIN_HEIGHT;
+
+	auto height = [&](glm::vec2 world, int octaves){
+		glm::vec2 p = world / unit * scale;
+		return perlin.terrainHeight(p.x, p.y, octaves) * maxH;
+	};
+
+	std::vector<glm::u8vec2> light(LIGHT_SIZE * LIGHT_SIZE);
+	for (int i = 0; i < LIGHT_SIZE; ++i){
+		for (int j = 0; j < LIGHT_SIZE; ++j){
+			glm::vec2 cell((float)j / (LIGHT_SIZE - 1) - 0.5f, 0.5f - (float)i / (LIGHT_SIZE - 1));
+			glm::vec2 world = (center + cell * (float)(size - 1)) * unit;
+			float h = height(world, 5);
+
+			float lit = 1.0f;
+			for (float t = 5.0f; t < 190.0f && lit > 0.0f; t *= 1.45f){
+				float ray = h + 1.0f + t * sunSlope;
+				if (ray > maxH) break;
+				lit = std::min(lit, 0.5f + (ray - height(world + sunXZ * t, 4)) / (2.0f + t * 0.12f));
+			}
+
+			float around = 0.0f;
+			const float r = 13.0f;
+			for (glm::vec2 o : {glm::vec2(r, 0), glm::vec2(-r, 0), glm::vec2(0, r), glm::vec2(0, -r)})
+				around += height(world + o, 4) * 0.25f;
+			float open = glm::clamp(0.8f - (around - h) / 22.0f, 0.25f, 1.0f);
+
+			lit = glm::clamp(lit, 0.0f, 1.0f);
+			lit = lit * lit * (3.0f - 2.0f * lit);
+			light[funcs::flatten(i, j, LIGHT_SIZE)] = glm::u8vec2(lit * 255.0f, open * 255.0f);
+		}
+	}
+	return light;
+}
 
 _chunkData generateChunkData(int size, glm::vec2 center = glm::vec2(0.0f)){
 	_chunkData data(VEC4_VEC(size * size));
@@ -10,12 +55,12 @@ _chunkData generateChunkData(int size, glm::vec2 center = glm::vec2(0.0f)){
 	float tlY = (size - 1)/2.0f;
 	float x, y;
 	float scale = (SCALE/chunkSize)/200.0f;
-	Perlin2d perlin(256, 8);
+	static const Perlin2d perlin(256, 8);
 	for (int i =-1; i < size + 1; ++i){
 		for (int j =-1; j < size + 1; ++j){
 			x = (center.x + tlX + (float)j) * scale;
 			y = (center.y + tlY - (float)i) * scale;
-			float p = perlin.perlin(x, y);
+			float p = perlin.terrainHeight(x, y, 8);
 			v[funcs::flatten(i + 1, j + 1, v_size )] = p;
 		}
 	}
@@ -48,11 +93,13 @@ _chunkData generateChunkData(int size, glm::vec2 center = glm::vec2(0.0f)){
 				glm::vec3 dx = v3 - v1;
 				norm += glm::cross(dy, dx);
 			}
+			norm.z = -norm.z; // row i of the mesh is at z = -i
 			norm = glm::normalize(norm);
 			norm = (norm + 1.0f)/2.0f;
 			data.heights_and_normals[funcs::flatten(i, j, size)] = glm::vec4(height, norm.x, norm.y, norm.z);
 		} 
 	}
+	data.sun_and_occlusion = bakeLight(perlin, size, center, scale);
 	return data;
 }
 
@@ -125,36 +172,38 @@ void requestChunkData(int size, glm::vec2 center, std::function<void(_chunkData)
 }
 
 HeightMapWrapper::HeightMapWrapper(int size, glm::vec2 center)
-:size(size), center(center){
+:size(size), center(center), pending(std::make_shared<Pending>()){
 	glGenTextures(1, &texture);
-	requestChunkData(size, center, [this](_chunkData d){onDataRecv(d);} );
-}
-
-void HeightMapWrapper::onDataRecv(_chunkData d){
-	// this->v = std::move(d.heights);
-	// this->normals = std::move(d.normals);
-	this->height_and_normals = std::move(d.heights_and_normals);
-	dataReceived = true;
+	glGenTextures(1, &lightTexture);
+	requestChunkData(size, center, [p = pending](_chunkData d){
+		p->data = std::move(d);
+		p->done = true;
+	});
 }
 
 void HeightMapWrapper::makeReady(){
-	glBindTexture(GL_TEXTURE_2D, texture);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, size, size, 0, GL_RGBA, GL_FLOAT, height_and_normals.data());
+	auto upload = [](GLuint id, GLint internalFormat, int size, GLenum format, GLenum type, const void* data){
+		glBindTexture(GL_TEXTURE_2D, id);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, size, size, 0, format, type, data);
+		glGenerateMipmap(GL_TEXTURE_2D);
+	};
+	const _chunkData& d = pending->data;
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+	upload(texture, GL_RGBA32F, size, GL_RGBA, GL_FLOAT, d.heights_and_normals.data());
+	upload(lightTexture, GL_RG8, LIGHT_SIZE, GL_RG, GL_UNSIGNED_BYTE, d.sun_and_occlusion.data());
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 	glBindTexture(GL_TEXTURE_2D, 0);
 
 	isReady = true;
-
-	// height_and_normals.clear();
-	// height_and_normals.shrink_to_fit();
-	std::vector<glm::vec4>().swap(height_and_normals);
+	pending.reset();
 }
 
 void HeightMapWrapper::update(){
-	if (!isReady && dataReceived)
+	if (!isReady && pending->done)
 		makeReady();
 }
 
@@ -162,67 +211,93 @@ bool HeightMapWrapper::ready(){
 	return isReady;
 }
 
-void HeightMapWrapper::bind(int num){
+void HeightMapWrapper::bind(){
 	glActiveTexture(GL_TEXTURE1);
 	glBindTexture(GL_TEXTURE_2D, texture);
-
-	// glActiveTexture(GL_TEXTURE2);
-	// glBindTexture(GL_TEXTURE_2D, normalTexture);
+	glActiveTexture(GL_TEXTURE2);
+	glBindTexture(GL_TEXTURE_2D, lightTexture);
 }
 
 HeightMapWrapper::~HeightMapWrapper(){
 	glDeleteTextures(1, &texture);
+	glDeleteTextures(1, &lightTexture);
 }
 
 EndlessTerrain::EndlessTerrain(Camera& player, int size, float scale)
-		:player(player), size(size), chunkSize(size - 1), scale(scale), history(500)
+		:player(player), size(size), chunkSize(size - 1), scale(scale), history(400)
 	{
-		proj = glm::perspective(glm::radians(45.0f), 800.0f / 600.0f, 0.1f, 200.0f);
-		for (int i = 1; i <= LODs; i += LOD_INC){
-			LODMeshes.push_back(
-				funcs::genPlane2(size, i)
-			);
-		}
+		proj = glm::perspective(glm::radians(45.0f), (float)REngine::WIDTH / REngine::HEIGHT,
+								REngine::NEAR_VIEW, REngine::FAR_VIEW);
+		for (int step : LOD_STEPS)
+			LODMeshes.push_back(funcs::genPlane2(size, step));
+
+		int r = (int)std::ceil(VIEW_RADIUS);
+		for (int i = -r; i <= r; ++i)
+			for (int j = -r; j <= r; ++j)
+				if (i*i + j*j <= VIEW_RADIUS * VIEW_RADIUS)
+					offsets.push_back({j, i});
+		std::sort(offsets.begin(), offsets.end(), [](glm::ivec2 a, glm::ivec2 b){
+			return a.x*a.x + a.y*a.y < b.x*b.x + b.y*b.y;
+		});
 	}
 
 void EndlessTerrain::update(){}
 
+// true unless the box is completely outside of one of the frustum planes
+static bool boxInFrustum(const glm::mat4& viewProj, glm::vec3 lo, glm::vec3 hi){
+	glm::mat4 rows = glm::transpose(viewProj);
+	for (int axis = 0; axis < 3; ++axis){
+		for (float sign : {1.0f, -1.0f}){
+			glm::vec4 plane = rows[3] + sign * rows[axis];
+			glm::vec3 farthest(plane.x > 0 ? hi.x : lo.x, plane.y > 0 ? hi.y : lo.y, plane.z > 0 ? hi.z : lo.z);
+			if (glm::dot(glm::vec3(plane), farthest) + plane.w < 0.0f) return false;
+		}
+	}
+	return true;
+}
 
-void EndlessTerrain::draw(Shader& shader){
+void EndlessTerrain::draw(Shader& shader, int lodBias){
 
-	int gridSize = scale / 2.0f; // Size of each grid cell in terms of player coordinates
-
-	int x = std::floor((player.position.x + gridSize) / scale);
-	int y = std::floor((player.position.z + gridSize) / scale);
+	int x = std::floor(player.position.x / scale + 0.5f);
+	int y = std::floor(player.position.z / scale + 0.5f);
 
 	glm::vec3 dir = player.direction;
+	glm::mat4 viewProj = proj * player.getView();
+	int uploads = 0;
 
-	for (int di =-10; di <=10; ++di){
-		for (int dj =-10; dj <=10; ++dj){
-			int ni = y + di,
-				nj = x + dj;
-			
-			if (dir.x * dj + (dir.z)*(di) < 0.0f) continue;
-			if (history.count( {ni, nj} ) == 0){
-				history.insert({ni, nj}, std::make_shared<HeightMapWrapper>(size, glm::vec2((float)nj *chunkSize, (float)ni * chunkSize)));
-			}
+	shader.use();
+	shader.setInt("heightMap", 1);
+	shader.setInt("lightMap", 2);
 
-			std::shared_ptr<HeightMapWrapper> chunk = history[{ni, nj}];
+	for (glm::ivec2 offset : offsets){
+		int ni = y + offset.y,
+			nj = x + offset.x;
+
+		// chunks a bit behind the player are generated too, so that turning around doesn't reveal holes
+		if (dir.x * offset.x + dir.z * offset.y < -2.5f) continue;
+		if (history.count( {ni, nj} ) == 0)
+			history.insert({ni, nj}, std::make_shared<HeightMapWrapper>(size, glm::vec2((float)nj *chunkSize, (float)ni * chunkSize)));
+
+		std::shared_ptr<HeightMapWrapper> chunk = history[{ni, nj}];
+		if (!chunk->ready() && uploads < UPLOADS_PER_DRAW){
 			chunk->update();
-			if (chunk->ready()){
-				shader.use();
-				glm::mat4 model(1.0f);
-				model = glm::translate(model, glm::vec3((float)nj * scale, 0.0f, (float)ni * scale ));
-				model = glm::scale(model, glm::vec3(scale/float(chunkSize), 1.0f, scale/float(chunkSize)));
-				shader.setMatrix("model", model);
-				shader.setInt("heightMap", 1);
-				shader.setInt("normalMap", 2);
-				chunk->bind();
-                size_t lodMesh = (std::max(std::abs(di), std::abs(dj)))/3.0f;
-                lodMesh = std::min(lodMesh, LODMeshes.size() - 1);
-				LODMeshes[lodMesh].draw(shader);
-			}
+			uploads += chunk->ready();
 		}
+		if (!chunk->ready()) continue;
+
+		glm::vec3 center((float)nj * scale, 0.0f, (float)ni * scale);
+		if (!boxInFrustum(viewProj, center + glm::vec3(-scale/2, -0.45f * REngine::MAX_TERRAIN_HEIGHT, -scale/2),
+									center + glm::vec3( scale/2,  REngine::MAX_TERRAIN_HEIGHT,  scale/2)))
+			continue;
+
+		glm::mat4 model = glm::translate(glm::mat4(1.0f), center);
+		model = glm::scale(model, glm::vec3(scale/float(chunkSize), 1.0f, scale/float(chunkSize)));
+		shader.setMatrix("model", model);
+		chunk->bind();
+
+		float dist = glm::length(glm::vec2(offset));
+		int lod = (dist < 1.5f ? 0 : dist < 3.0f ? 1 : dist < 6.0f ? 2 : 3) + lodBias;
+		LODMeshes[std::min(lod, (int)LODMeshes.size() - 1)].draw(shader);
 	}
 }
 

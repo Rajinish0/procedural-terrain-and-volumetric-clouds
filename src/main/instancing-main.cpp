@@ -46,7 +46,7 @@ void processInput(GLFWwindow* window);
 void mouse_callback(GLFWwindow* window, double xPos, double yPos);
 
 
-float cloudHeight = 155.5f;
+float cloudHeight = 200.0f;
 float dt = 0.007f;
 float timeBetweenFrames = 0.0f;
 float lT = 0.0f;
@@ -93,11 +93,7 @@ int main() {
 
 	SpriteRenderer spriteRenderer{};
 
-	glm::vec3 sunD = glm::normalize(glm::vec3(
-		0.0f,
-		1.0f,
-		-2.0f
-	));
+	const glm::vec3 sunD = REngine::SUN_DIRECTION;
 
 	glEnable(GL_DEPTH_TEST);
 
@@ -180,12 +176,9 @@ int main() {
 		REngine::MAX_TERRAIN_HEIGHT, waterHeight,
 		 sunD);
 	CloudSystem CloudSystem(
-		"cloud_data/f_data_HIGH.raw",
-		"cloud_data/low_res.raw",
-		"cloud_data/weather_data_2.raw",
 		camera,
 		computeShdr,
-		glm::vec3(400.0f, 200.0f, 400.0f),
+		glm::vec3(400.0f, 150.0f, 400.0f),
 		near, far, cloudHeight, proj, 
 		sunD, fbo
 	);

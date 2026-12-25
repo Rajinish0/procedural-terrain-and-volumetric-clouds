@@ -16,13 +16,16 @@
 #include "lrucache.h"
 #include <memory>
 #include <future>
+#include <atomic>
 
 
 
 const int SIZE = 241;
 const int chunkSize = SIZE - 1;
-const int LODs = 12;
-const int LOD_INC = 2;
+const int LOD_STEPS[] = {1, 2, 4, 8}; // all divide chunkSize, otherwise a mesh ends before its chunk does
+const int LIGHT_SIZE = 61;            // resolution of the baked sun shadow / occlusion map of a chunk
+const float VIEW_RADIUS = 9.7f;       // in chunks, a bit more than FAR_VIEW
+const int UPLOADS_PER_DRAW = 6;       // limits the hitch when many chunks finish at once
 const float SCALE = 100.0f;
 
 // struct ChunkData{
@@ -32,7 +35,7 @@ const float SCALE = 100.0f;
 
 struct _chunkData{
     VEC4_VEC heights_and_normals;
-    // VEC3_VEC  normals;
+    std::vector<glm::u8vec2> sun_and_occlusion; // LIGHT_SIZE * LIGHT_SIZE
 
     _chunkData(VEC4_VEC heights_and_normals)
         :heights_and_normals(heights_and_normals){}
@@ -51,7 +54,7 @@ struct pair_hash {
 class HeightMapWrapper{
 
 public:
-    GLuint texture;
+    GLuint texture, lightTexture;
     glm::vec2 center;
 
     // HeightMapWrapper(int size, glm::vec2 center)
@@ -61,22 +64,25 @@ public:
     // }
 
     HeightMapWrapper(int size, glm::vec2 center);
-    void onDataRecv(_chunkData d);
     void makeReady();
     void update();
 
     bool ready();
 
-    void bind(int num = 0);
+    // height + normal on texture unit 1, baked light on unit 2
+    void bind();
 
     ~HeightMapWrapper();
 
 
 private:
     bool isReady = false;
-    bool dataReceived = false;
-    // FLOAT_VEC v;
-    VEC4_VEC height_and_normals;
+    // shared with the worker, so a chunk can be evicted while it is still being generated
+    struct Pending{
+        _chunkData data{VEC4_VEC()};
+        std::atomic<bool> done{false};
+    };
+    std::shared_ptr<Pending> pending;
     int size;
     float scale;
 };
@@ -92,7 +98,6 @@ class EndlessTerrain{
 
 public:
 	glm::mat4 proj;
-    Mesh m1 = funcs::genPlane2(SIZE, 1);
 
     EndlessTerrain(Camera& player, int size = SIZE, float scale = SCALE);
 
@@ -107,7 +112,8 @@ public:
 
     void update();
 
-    void draw(Shader& shader);
+    // lodBias > 0 draws coarser meshes (used for the water reflection)
+    void draw(Shader& shader, int lodBias = 0);
 
 private:
     E_T_TYPES::MESH_VEC LODMeshes;
@@ -123,6 +129,7 @@ private:
     // LRUCache<IIPAIR, std::shared_ptr<HeightMapWrapper>, pair_hash> history;
     E_T_TYPES::PAIR_HEIGHT_LRU_CACHE history;
     float scale;
+    std::vector<glm::ivec2> offsets; // chunks around the player, nearest first
 };
 
 #endif

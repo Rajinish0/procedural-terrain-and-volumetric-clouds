@@ -5,12 +5,17 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
     float waterHeight, glm::vec3 sunDirection)
         :camera(camera), shader(shader), normalShader(normalShader), airplaneShader(airplaneShader),
         waterShader(waterShader), airplane(airplane), terrain(camera), waterHeight(waterHeight), 
-        dudv("textures/dudv.png", Texture::DIFFUSE, GL_REPEAT, GL_REPEAT), moveFac(0.0f), 
+        moveFac(0.0f), noiseTexture(funcs::genNoiseTexture()),
         normalMap("textures/normal_map.png", Texture::DIFFUSE, GL_REPEAT, GL_REPEAT)
         {
+            // alpha 0 marks "nothing but sky" for the water shader
+            reflection.setClearColor(glm::vec4(0.0f));
+
             shader.use();
             shader.setFloat("maxHeight", maxHeight);
+            shader.setFloat("waterHeight", waterHeight);
             shader.setVec3("sunDirection", sunDirection);
+            shader.setInt("noiseMap", 3);
 
             airplaneShader.use();
             airplaneShader.setVec3("sunDirection", sunDirection);
@@ -19,11 +24,13 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
             normalShader.setFloat("maxHeight", maxHeight);
 
             waterShader.use();
-            waterShader.setInt("t1", 0);
-            waterShader.setInt("t2", 1);
-            waterShader.setInt("dudv", 2);
+            waterShader.setInt("reflectionMap", 0);
+            waterShader.setInt("refractionMap", 1);
+            waterShader.setInt("noiseMap", 2);
             waterShader.setInt("normalMap", 3);
             waterShader.setInt("depthMap", 4);
+            waterShader.setFloat("near", REngine::NEAR_VIEW);
+            waterShader.setFloat("far", REngine::FAR_VIEW);
             waterShader.setVec3("sunDirection", sunDirection);
         }
 
@@ -34,93 +41,89 @@ void DynamicSystem::update(float dt){
 }
 
 
-void DynamicSystem::draw(FrameBuffer& fbo){
+// the scene seen from below the water surface, everything under water is clipped
+void DynamicSystem::drawReflection(){
+    const glm::vec3 position = camera.position;
+    const float pitch = camera.pitch;
+    camera.position.y = 2.0f * waterHeight - position.y;
+    camera.pitch = -pitch;
+    camera.updateDirection();
 
-    if (drawWater)
-    {
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glEnable(GL_CLIP_DISTANCE0);
-        //reflection
-        float offSet = 2*(camera.position.y - waterHeight);
-        camera.position = glm::vec3(camera.position.x, 
-                                camera.position.y - offSet,
-                                camera.position.z);//camera.position.y -= offSet;
-        camera.pitch = -camera.pitch;
-        camera.updateDirection();
-        shader.use();
-        shader.setMatrix("view", camera.getView());
-        shader.setVec4("planeNorm", glm::vec4(0.0f, 1.0f, 0.0f, -waterHeight));
-        fb.Bind();
-        terrain.draw(shader);
-        fb.unBind();
-        
-        //refraction
-        camera.position = glm::vec3(camera.position.x, 
-                                camera.position.y + offSet,
-                                camera.position.z);
-        camera.pitch = -camera.pitch;
-        camera.updateDirection();
-        shader.setMatrix("view", camera.getView());
-        shader.setVec4("planeNorm", glm::vec4(0.0f,-1.0f, 0.0f, waterHeight));
-        fb2.Bind();
-        terrain.draw(shader);
-        fb2.unBind();
-    }
-
-
-    fbo.Bind();
-
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-    glEnable(GL_DEPTH_TEST);
-    glDisable(GL_CLIP_DISTANCE0);
-
-    if (drawWater)
-    {
-        waterShader.use();
-        waterShader.setMatrix("view", camera.getView());
-        glm::mat4 m =glm::translate(glm::mat4(1.0f), glm::vec3(camera.position.x, waterHeight, camera.position.z));
-        glm::mat4 m2 = glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-        glm::mat4 m3 =glm::scale(glm::mat4(1.0f), glm::vec3((50.0f*20.0f)/2.0f));
-        waterShader.setMatrix("model", m*m2*m3);
-
-        waterShader.setFloat("moveFac", moveFac);
-        waterShader.setVec3("camPos", camera.position);
-        waterShader.setVec3("planeNorm", glm::vec3(0.0f, 1.0f, 0.0f));
-
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, fb.textureId);
-
-        glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, fb2.textureId);
-
-        glActiveTexture(GL_TEXTURE2);
-        glBindTexture(GL_TEXTURE_2D, dudv.id);
-
-        glActiveTexture(GL_TEXTURE3);
-        glBindTexture(GL_TEXTURE_2D, normalMap.id);
-
-        glActiveTexture(GL_TEXTURE4);
-        glBindTexture(GL_TEXTURE_2D, fb2.depthTextureId);
-
-        glBindVertexArray(plane.VAO);
-        glDrawArrays(GL_TRIANGLES, 0, 6);
-        glBindVertexArray(0);
-    }
-
-    if (lineMode)
-    {
-        glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
-    }
+    const glm::vec4 abovewater(0.0f, 1.0f, 0.0f, -waterHeight);
+    glEnable(GL_CLIP_DISTANCE0);
+    reflection.Bind();
 
     shader.use();
     shader.setMatrix("view", camera.getView());
+    shader.setVec4("planeNorm", abovewater);
+    shader.setVec3("camPos", camera.position);
+    shader.setBool("haze", true);
+    terrain.draw(shader, 1);
+    shader.setBool("haze", false);
+
+    airplaneShader.use();
+    airplaneShader.setMatrix("view", camera.getView());
+    airplaneShader.setVec4("planeNorm", abovewater);
+    airplane.draw(airplaneShader);
+
+    reflection.unBind();
+    glDisable(GL_CLIP_DISTANCE0);
+
+    camera.position = position;
+    camera.pitch = pitch;
+    camera.updateDirection();
+}
+
+void DynamicSystem::drawWaterPlane(){
+    waterShader.use();
+    waterShader.setMatrix("view", camera.getView());
+    glm::mat4 m = glm::translate(glm::mat4(1.0f), glm::vec3(camera.position.x, waterHeight, camera.position.z));
+    m = glm::rotate(m, glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+    m = glm::scale(m, glm::vec3(REngine::FAR_VIEW * 1.5f));
+    waterShader.setMatrix("model", m);
+    waterShader.setFloat("moveFac", moveFac);
+    waterShader.setVec3("camPos", camera.position);
+
+    const GLuint textures[] = {reflection.textureId, refraction.textureId, noiseTexture,
+                               normalMap.id, refraction.depthTextureId};
+    for (int i = 0; i < 5; ++i){
+        glActiveTexture(GL_TEXTURE0 + i);
+        glBindTexture(GL_TEXTURE_2D, textures[i]);
+    }
+
+    // the shader blends with the refraction itself
+    glDisable(GL_BLEND);
+    glBindVertexArray(plane.VAO);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glBindVertexArray(0);
+    glEnable(GL_BLEND);
+}
+
+void DynamicSystem::draw(FrameBuffer& fbo){
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, noiseTexture);
+
+    if (drawWater && camera.position.y > waterHeight)
+        drawReflection();
+
+    fbo.Bind();
+    glEnable(GL_DEPTH_TEST);
+    glDisable(GL_CLIP_DISTANCE0);
+
+    if (lineMode)
+        glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+
+    shader.use();
+    shader.setMatrix("view", camera.getView());
+    shader.setVec3("camPos", camera.position);
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, noiseTexture);
     terrain.draw(shader);
 
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-
 
     if (drawNormals)
     {
@@ -129,6 +132,12 @@ void DynamicSystem::draw(FrameBuffer& fbo){
         terrain.draw(normalShader);
     }
 
+    if (drawWater)
+    {
+        // what is below the surface has just been drawn, no need for a separate pass
+        fbo.copyTo(refraction);
+        drawWaterPlane();
+    }
 
     airplaneShader.use();
     airplaneShader.setMatrix("view", camera.getView());

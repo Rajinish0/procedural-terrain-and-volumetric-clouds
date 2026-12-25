@@ -82,6 +82,13 @@ public:
 	float noise(float x, float y);
 	float perlin(float x, float y);
 	glm::vec3 normal(float x, float y);
+	// value in .x, analytic derivatives in .yz
+	glm::vec3 noiseWithDerivative(float x, float y) const;
+	/*
+	fbm where steep areas receive less high frequency detail, which looks like erosion:
+	smooth valleys and rough ridges. Returns roughly [-0.4, 1], below 0 is seabed.
+	*/
+	float terrainHeight(float x, float y, int octaves) const;
 	~Perlin2d();
 
 };

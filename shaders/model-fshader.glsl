@@ -1,21 +1,35 @@
 #version 430 core
 
+#include "common.glsl"
+
 in vec2 texCoord;
+in vec3 normal;
+in vec3 toCam;
 out vec4 fcol;
 
 uniform sampler2D texture_diffuse1;
 uniform float opacity = 1.0;
-
 uniform vec3 sunDirection;
-in vec3 normal;
 
 void main()
 {
 	vec4 tcol = texture(texture_diffuse1, texCoord);
 	float finAlpha = tcol.a * opacity;
-	if (finAlpha < 0.5) 
+	if (finAlpha < 0.5)
 		discard;
-	fcol = vec4(tcol.rgb, finAlpha) * max(dot(normal, sunDirection), 0.0f) + 
-		   vec4(tcol.rgb * .5, finAlpha);
-	// fcol = tcol;
+
+	vec3 N = normalize(normal);
+	vec3 V = normalize(toCam);
+	vec3 albedo = pow(tcol.rgb, vec3(2.2));
+
+	vec3 light = SUN_COLOR * max(dot(N, sunDirection), 0.0) + SKY_AMBIENT * (0.75 + 0.35 * N.y);
+	vec3 col = albedo * light;
+
+	// glossy paint
+	float fresnel = 0.04 + 0.5 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+	vec3 R = reflect(-V, N);
+	col += skyColor(R, sunDirection) * fresnel * (0.5 + 0.5 * N.y);
+	col += SUN_COLOR * pow(max(dot(R, sunDirection), 0.0), 60.0) * 0.5;
+
+	fcol = vec4(col, finAlpha);
 }

@@ -19,6 +19,18 @@ TEST_F(ShaderTest, LoadSourceReadsCorrectFileContent) {
     std::remove(filename.c_str());
 }
 
+TEST_F(ShaderTest, LoadSourcePastesIncludedFiles) {
+    std::string included = "../resources/test_included.glsl";
+    std::string filename = "../resources/test_including.glsl";
+    std::ofstream(included) << "float one = 1.0;";
+    std::ofstream(filename) << "#version 430\n#include \"test_included.glsl\"\nvoid main() {}";
+
+    EXPECT_EQ(Shader::loadSource(filename), "#version 430\nfloat one = 1.0;\nvoid main() {}");
+
+    std::remove(included.c_str());
+    std::remove(filename.c_str());
+}
+
 TEST_F(ShaderTest, CompileShaderFailsOnInvalidCode) {
     std::string badCode = "this is not valid GLSL";
     GLuint shaderId = Shader::compileShader(GL_VERTEX_SHADER, badCode);

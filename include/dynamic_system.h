@@ -20,6 +20,10 @@ public:
     void draw(FrameBuffer& fbo);
     void addConfigParamsToImgui();
 
+private:
+    void drawReflection();
+    void drawWaterPlane();
+
 public:
     Camera& camera;
     Shader& shader;
@@ -29,13 +33,13 @@ public:
     Airplane& airplane;
     EndlessTerrain terrain;
     float waterHeight;
-    FrameBuffer fb, fb2;
-    Texture dudv;
+    FrameBuffer reflection, refraction;
+    GLuint noiseTexture;
     Texture normalMap;
     Plane plane;
     float moveFac;
     float moveVel = 0.015f;
-    bool drawWater = false;
+    bool drawWater = true;
     bool drawNormals = false;
     bool lineMode = false;
 };

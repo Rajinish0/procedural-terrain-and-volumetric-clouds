@@ -9,7 +9,21 @@ std::string Shader::loadSource(std::string source) {
 
 	std::stringstream buffer;
 	buffer << file.rdbuf();
-	return buffer.str();
+	std::string code = buffer.str();
+
+	// GLSL has no #include, so paste the files in here (paths are relative to this file)
+	const std::string directive = "#include \"";
+	const std::string directory = source.substr(0, source.find_last_of("/\\") + 1);
+	size_t start;
+	while ((start = code.find(directive)) != std::string::npos) {
+		size_t nameStart = start + directive.size();
+		size_t nameEnd = code.find('"', nameStart);
+		if (nameEnd == std::string::npos)
+			throw std::runtime_error("Malformed #include in " + source);
+		std::string included = loadSource(directory + code.substr(nameStart, nameEnd - nameStart));
+		code.replace(start, nameEnd + 1 - start, included);
+	}
+	return code;
 }
 
 Shader::Shader(std::string vertexSource,

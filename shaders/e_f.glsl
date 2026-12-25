@@ -1,104 +1,91 @@
-#version 330 core
+#version 430 core
 
-in vec2 tCoord;
+#include "common.glsl"
+
+in vec2 heightCoord;
+in vec2 lightCoord;
 in vec3 fragpos;
-in vec3 normal;
+flat in vec3 normalScale;
 
-const vec3 skycolor = vec3(0.86f, 0.82f, 0.78f);
-// const vec3 lightPos = vec3(0.0f, 20.0f, 0.0f);
-const float maxDist = 10.0f;
-uniform vec3 sunDirection = normalize(vec3(0.0f, 1.0f, -2.0f));
-
-uniform sampler2D texture_diffuse1;
-
+uniform sampler2D heightMap;
+uniform sampler2D lightMap; // baked sun shadow, openness
+uniform sampler2D noiseMap;
+uniform vec3 sunDirection;
+uniform vec3 camPos;
+uniform float waterHeight;
+uniform bool haze; // only for the reflection, the main image gets its haze in composite.glsl
 
 out vec4 fragcol;
 
-vec3 applyFog(vec3 originalColor, float distance) {
-    // float fogDensity = 0.00001; // Adjust this value to increase or decrease fog intensity
-    // float fogFactor = exp(-fogDensity * distance);
-    
-    // vec3 fogColor = skycolor; // The color of the fog
-    // return mix(originalColor, fogColor, 1.0 - fogFactor);
-
-    float fogAmt = 1.0 - exp(-distance*.004);
-    vec3 fogColor = vec3(0.529,0.708,0.922);//vec3(0.5, 0.6, 0.7);
-    return mix(originalColor, fogColor, fogAmt);
-}
-
-in float dist;
-in vec3 col;
-
-const float minHeight = 0.0;
-// const float maxHeight = 65.0;
-uniform float maxHeight = 65.0;
-const vec3 snowColor  = vec3(0.9, 0.9, 0.95);  // Light bluish-white
-const vec3 grassColor = vec3(0.1, 0.6, 0.1);   // Vibrant green
-const vec3 rockColor  = vec3(0.4, 0.3, 0.2);   // Earthy brown-gray
-
-
 void main(){
+    vec3 N = normalize((texture(heightMap, heightCoord).gba * 2.0 - 1.0) * normalScale);
+    vec2 light = texture(lightMap, lightCoord).rg;
+    vec2 p = fragpos.xz;
+    float altitude = fragpos.y - waterHeight;
 
-    /*
-    IMPL 1
-    */
-    // vec3 lightPos = fragpos + sunDirection;
-    // vec3 vecToLight = normalize(lightPos - fragpos);
-    // //vec3(0.7f, 0.9f, 0.8f)
-    // //vec3(0.58823, 0.43529, 0.2)
-    // // vec3 tCol = vec3(0.60784, 0.43529, 0.31372)*max(dot(sunDirection, normal), 0.0f) + 
-    // //             vec3(0.1f);
-    // vec3 co = texture(texture_diffuse1, tCoord).rgb;
-    // vec3 tCol = co*max(dot(sunDirection, normal), 0.0f) + co*0.3;
-    // float d = min(dist, maxDist);
-    // float alpha = d/maxDist;
-    // //vec3 tempcol = (1-alpha)*tCol + (alpha)*skycolor;
-    // vec3 tempcol = applyFog(tCol, d);
+    vec4 large  = texture(noiseMap, p / 310.0);
+    vec4 medium = texture(noiseMap, p.yx / 71.0);
+    vec4 fine   = texture(noiseMap, p / 13.0);
 
-    // fragcol = vec4(tempcol, 1.0f);
-    // fragcol = vec4(col, 1.0f);
+    // cliffs are projected from the side, from above the texture would be stretched
+    vec2 side = N.xz * N.xz;
+    side /= side.x + side.y + 1e-5;
+    vec4 cliff = texture(noiseMap, fragpos.zy / vec2(34.0, 21.0)) * side.x
+               + texture(noiseMap, fragpos.xy / vec2(34.0, 21.0)) * side.y;
 
-    /* IMPL 2.0*/
-    float s = smoothstep(0.5, 0.9, dot(normal, vec3(.3, 1, 0.05)));
-    vec3 color = mix(vec3(0.1), vec3(0.7, 0.72, 0.7), smoothstep(.1, .7, s));
+    // close to the camera only, it is far below a pixel everywhere else
+    float grain = texture(noiseMap, p / 2.9).g * (1.0 - side.x * 0.5) + texture(noiseMap, fragpos.zy / 2.9).g * side.x * 0.5;
+    float cracks = texture(noiseMap, fragpos.xy / 9.0).r * side.y + texture(noiseMap, fragpos.zy / 9.0).r * side.x;
 
-    float shadow = .5 + clamp(-8. + 16.*dot(sunDirection, normal), 0.0, .5);
-    shadow *= smoothstep(20.0, 80.0, fragpos.y);
-    float amb = max(0.5+0.5*normal.y, 0.0);
-    float diff = max(dot(sunDirection, normal), 0.0);
-    float backlight = max(0.5 + 0.5*dot( normalize( vec3(sunDirection.x, 0., sunDirection.z)), normal), 0.0);
+    float breakup = (medium.r - 0.5) * 0.7 + (fine.r - 0.5) * 0.35;
 
-    vec3 lin = (diff*shadow*3.) * vec3(1.0);
-    lin += amb*vec3(0.4, 0.6, 1.0);
-    lin += backlight*vec3(0.4, .5, .6);
-    color *= lin;
-    color *= (.6 + .4*smoothstep(400., 100., abs(fragpos.z)));
-    color = applyFog(color, dist);
-    fragcol =  vec4(color, 1.0f);
+    // --- materials
+    float strata = 0.5 + 0.5 * sin(fragpos.y * 0.55 + large.r * 9.0 + cliff.r * 3.0);
+    vec3 rock = mix(vec3(0.085, 0.078, 0.074), vec3(0.260, 0.226, 0.194), saturate(cliff.r * 0.7 + cracks * 0.6 - 0.15));
+    rock *= mix(0.80, 1.12, strata);
 
-    /* IMPL 3.0 */
-    // float height = fragpos.y; // Altitude
-    // // float noise = getNoise(FragPos); // Randomization
-    // float heightFactor = smoothstep(minHeight, maxHeight, height); 
+    vec3 grass = mix(vec3(0.062, 0.105, 0.026), vec3(0.165, 0.185, 0.055), saturate(medium.g * 0.8 + fine.r * 0.4 - 0.1));
+    grass = mix(grass, vec3(0.255, 0.215, 0.085), smoothstep(0.50, 0.85, large.g + breakup * 0.3)); // dry patches
+    vec3 forest = vec3(0.026, 0.052, 0.020) * (0.55 + fine.g);
+    grass = mix(grass, forest, smoothstep(0.44, 0.54, large.r + breakup * 0.40) * smoothstep(52.0, 28.0, altitude));
 
-    // // Slope detection: using normal's y component
-    // float slopeFactor = clamp(normal.y, 0.0, 1.0);
-    
-    // // Snow blending
-    // float snowBlend = smoothstep(0.6, 1.0, heightFactor) * slopeFactor;
-    
-    // // Grass blending
-    // float grassBlend = smoothstep(0.3, 0.6, heightFactor) * slopeFactor;
-    
-    // // Rock blending (default if neither snow nor grass)
-    // float rockBlend = 1.0 - (snowBlend + grassBlend);
+    vec3 sand = mix(vec3(0.40, 0.325, 0.205), vec3(0.54, 0.455, 0.305), fine.r);
+    sand *= mix(0.50, 1.0, smoothstep(0.1, 1.3, altitude + breakup)); // wet
 
-    // vec3 finalColor = snowBlend * snowColor + 
-    //                   grassBlend * grassColor + 
-    //                   rockBlend * rockColor;
+    rock  *= 0.55 + 0.9 * grain;
+    grass *= 0.70 + 0.6 * grain;
 
-    // fragcol = vec4(vec3(dot(normal, vec3(0.0, 1.0, 0.0))), 1.0);
+    vec3 snow = vec3(0.80, 0.85, 0.92);
 
+    // --- where they are
+    float steep   = smoothstep(0.70, 0.52, N.y + breakup * 0.30 - altitude * 0.0012);
+    float beach   = smoothstep(3.4, 1.4, altitude + breakup * 4.0);
+    float snowy   = smoothstep(50.0, 66.0, altitude + breakup * 26.0) * smoothstep(0.50, 0.70, N.y + breakup * 0.12);
+    float alpine  = smoothstep(36.0, 64.0, altitude + breakup * 24.0); // grass gives way to scree
 
-    // fragcol = vec4(col, 1.0f);
+    vec3 ground = mix(grass, rock * 0.92, alpine * 0.85);
+    ground = mix(ground, sand, beach);
+    vec3 albedo = mix(ground, rock, steep);
+    albedo = mix(albedo, snow, snowy);
+
+    // --- small bumps
+    float bump = mix(0.35, 0.10, max(snowy, beach));
+    vec2 flatSlope = (fine.ba - 0.5) + (medium.ba - 0.5) * 0.8;
+    vec2 cliffSlope = cliff.ba - 0.5;
+    vec3 detail = vec3(flatSlope.x, 0.0, flatSlope.y) * (1.0 - steep)
+                + vec3(cliffSlope.x * side.y, cliffSlope.y, cliffSlope.x * side.x) * steep * 2.2;
+    vec3 n = normalize(N - detail * bump * 2.0);
+
+    // --- light
+    float sun = max(dot(n, sunDirection), 0.0) * light.r;
+    vec3 ambient = SKY_AMBIENT * (0.55 + 0.45 * n.y) * light.g;
+    vec3 bounce = vec3(0.16, 0.13, 0.09) * max(0.0, 0.6 - 0.6 * dot(n, sunDirection)) * light.g;
+    vec3 col = albedo * (SUN_COLOR * sun + ambient + bounce);
+
+    if (haze){
+        vec3 toFrag = fragpos - camPos;
+        float dist = length(toFrag);
+        col = mix(col, hazeColor(toFrag / dist, sunDirection), hazeAmount(dist, 900.0));
+    }
+    fragcol = vec4(col, 1.0);
 }
