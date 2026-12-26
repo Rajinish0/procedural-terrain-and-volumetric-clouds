@@ -5,16 +5,45 @@
 in vec2 at;
 in vec3 world;
 flat in float alpha;
-flat in float mist;
+flat in float water;
 flat in float seed;
+flat in float time;
+flat in vec3 toCamera;
+
+uniform float waterHeight;
 
 out vec4 fragcol;
+
+float hash(vec2 p){
+    vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+
+float noise(vec2 p){
+    vec2 i = floor(p), f = p - i;
+    f *= f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
 
 void main(){
     float r = length(at);
     if (r > 1.0) discard;
-    float a = atan(at.y, at.x);
-    float shape = mix(smoothstep(1.0, 0.5, r), pow(1.0 - r, 1.3) * (0.8 + 0.2 * sin(a * 3.0 + seed)), mist);
+    float shape, thick = 1.0;
+    if (water < 0.5) shape = smoothstep(1.0, 0.5, r);
+    else if (water < 1.5) shape = pow(1.0 - r, 1.3) * (0.8 + 0.2 * sin(atan(at.y, at.x) * 3.0 + seed));
+    else{
+        // streaks and holes, it tears into smaller and smaller pieces
+        vec2 q = at * vec2(3.6, 1.9) + seed * vec2(7.3, 3.1);
+        float torn = noise(q) * 0.40 + noise(q * 2.3 + 5.0) * 0.32 + noise(q * 5.7 + 9.0) * 0.28;
+        thick = torn * 1.5 + (1.0 - r * r) * 0.75 - mix(0.80, 1.35, time);
+        shape = smoothstep(0.0, 0.60, thick);
+        thick = saturate(thick);
+    }
+    // no hard line where it touches the water
+    if (water > 0.5) shape *= smoothstep(-0.04, 0.12, world.y - waterHeight);
     vec3 light = sunColor * 0.26 + skyAmbient * 0.75 + beamLight(world, vec3(0.0, 1.0, 0.0));
-    fragcol = vec4(vec3(0.80, 0.85, 0.88) * light, shape * alpha);
+    // it shines when the sun is behind it
+    light += sunColor * 0.22 * pow(max(dot(-toCamera, sunDirection), 0.0), 4.0);
+    fragcol = vec4(mix(vec3(0.62, 0.71, 0.76), vec3(0.84, 0.88, 0.90), thick) * light, shape * alpha);
 }

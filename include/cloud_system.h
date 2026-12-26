@@ -50,6 +50,7 @@ public:
     // see Weather::getBolt
     void setBolt(const std::vector<Weather::Segment>& bolt);
     float getCloudBottom() const { return cloudHeight - boundingRectDims.y / 2.0f; }
+    float getCloudTop() const { return cloudHeight + boundingRectDims.y / 2.0f; }
 
     void addConfigParamsToImgui();
 

@@ -21,15 +21,17 @@ void Wake::create(){
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
-void Wake::update(float dt, glm::vec2 boat, glm::vec2 direction, float speed, float engine){
+void Wake::update(float dt, glm::vec2 boat, glm::vec2 direction, float speed, float engine, Hull hull){
     if (!shader) create();
     const float STEP = 1.0f / 60.0f; // always the same, otherwise the waves would depend on the frame rate
-    const bool start = !running || glm::distance(boat, lastBoat) > 20.0f;
+    const bool start = !running || glm::distance(boat, lastBoat) > 20.0f || hull.texel != texel;
     if (start){
         running = true;
+        texel = hull.texel;
         rest = STEP;
         lastBoat = boat;
         lastDirection = direction;
+        lastPush = hull.push;
     }
     rest = std::min(rest + dt, 4.0f * STEP);
     const int steps = (int)(rest / STEP);
@@ -38,19 +40,23 @@ void Wake::update(float dt, glm::vec2 boat, glm::vec2 direction, float speed, fl
 
     // there is more to see behind the boat than in front of it. Whole texels, that keeps the waves sharp
     const glm::ivec2 before = corner;
-    corner = glm::ivec2(glm::floor((boat - direction * (SIZE * TEXEL * 0.28f)) / TEXEL)) - SIZE / 2;
+    corner = glm::ivec2(glm::floor((boat - direction * (SIZE * texel * 0.28f)) / texel)) - SIZE / 2;
 
     shader->use();
     shader->setInt("state", 0);
-    shader->setFloat("texel", TEXEL);
+    shader->setFloat("texel", texel);
     shader->setFloat("dt", STEP);
     shader->setFloat("speed", speed);
     shader->setFloat("engine", engine);
+    shader->setVec2("size", glm::vec2(hull.length, hull.width));
+    shader->setFloat("apart", hull.apart);
     shader->setVec2("corner", glm::vec2(corner));
     for (int i = 0; i < steps; ++i){
         const float a = (float)i / steps, b = (float)(i + 1) / steps;
         shader->setBool("start", start && i == 0);
         shader->setVec2("shift", i == 0 && !start ? glm::vec2(corner - before) : glm::vec2(0.0f));
+        shader->setFloat("oldPush", glm::mix(lastPush, hull.push, a));
+        shader->setFloat("push", glm::mix(lastPush, hull.push, b));
         shader->setVec2("oldBoat", glm::mix(lastBoat, boat, a));
         shader->setVec2("oldDirection", glm::normalize(glm::mix(lastDirection, direction, a)));
         shader->setVec2("boat", glm::mix(lastBoat, boat, b));
@@ -64,6 +70,7 @@ void Wake::update(float dt, glm::vec2 boat, glm::vec2 direction, float speed, fl
     }
     lastBoat = boat;
     lastDirection = direction;
+    lastPush = hull.push;
 }
 
 void Wake::bind(Shader& shader, int unit) const{
@@ -71,5 +78,5 @@ void Wake::bind(Shader& shader, int unit) const{
     glBindTexture(GL_TEXTURE_2D, textures[current]);
     shader.setInt("wakeMap", unit);
     // corner and size, 0 when there is none
-    shader.setVec3("wakeArea", running ? glm::vec3(glm::vec2(corner) * TEXEL, SIZE * TEXEL) : glm::vec3(0.0f));
+    shader.setVec3("wakeArea", running ? glm::vec3(glm::vec2(corner) * texel, SIZE * texel) : glm::vec3(0.0f));
 }

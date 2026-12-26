@@ -36,6 +36,10 @@ public:
     // silhouette of the airplane in the alpha channel, and the matrix that looks along the sunlight
     GLuint getShadowTexture() const { return shadowTexture; }
     const glm::mat4& getShadowMatrix() const { return shadowMatrix; }
+    void moveAirplane(float dt);
+    // the one that nobody flies is only there when it lies on the water
+    bool isAirplaneVisible() const { return !sailing || airplane.isFloating(); }
+
     float getShadowSize() const { return sailing ? 5.0f : REngine::PLANE_SHADOW_SIZE; }
 
     // The player is either in the airplane or in the boat, the other one waits.

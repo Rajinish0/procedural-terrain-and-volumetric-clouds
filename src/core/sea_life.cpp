@@ -82,12 +82,12 @@ void SeaLife::update(float dt, glm::vec3 player, glm::vec2 velocity, bool sailin
     // --- drops of water in the air
     for (Drop& d : drops){
         d.age += dt;
-        const float t = d.age / d.life;
-        if (d.growth > 0.0f) d.velocity *= std::exp(-1.7f * dt); // mist
-        else d.velocity.y -= GRAVITY * dt;
+        const float t = d.t = d.age / d.life;
+        if (d.water != DROP) d.velocity *= std::exp(-1.7f * dt); // the air stops it
+        if (d.water != MIST) d.velocity.y -= GRAVITY * dt;
         d.position += d.velocity * dt;
         d.size = d.start + d.growth * std::sqrt(t);
-        d.alpha = glm::smoothstep(0.0f, 0.08f, t) * (1.0f - t) * (d.growth > 0.0f ? 0.34f : 0.8f);
+        d.alpha = glm::smoothstep(0.0f, 0.08f, t) * (1.0f - t) * d.dense;
     }
     drops.erase(std::remove_if(drops.begin(), drops.end(), [&](const Drop& d){ return d.age >= d.life || d.position.y < waterHeight - 0.4f; }), drops.end());
     for (Ring& r : rings) r.age += dt;
@@ -376,6 +376,14 @@ void SeaLife::moveDolphins(float dt, glm::vec3 player, glm::vec2 boatVelocity, b
     }
 }
 
+void SeaLife::add(Drop d, Water water, float dense){
+    if ((int)drops.size() >= MAX_DROPS) return;
+    d.water = (float)water;
+    d.dense = dense;
+    d.seed = (float)(added++ % 61);
+    drops.push_back(d);
+}
+
 // warm breath in the cold air
 void SeaLife::blow(glm::vec3 p, glm::vec2 forwards, float strength, float dt){
     const int count = (int)(260.0f * strength * dt + random(0.0f, 1.0f));
@@ -387,7 +395,7 @@ void SeaLife::blow(glm::vec3 p, glm::vec2 forwards, float strength, float dt){
         d.start = 0.10f;
         d.growth = random(0.35f, 0.75f) + 0.75f * up;
         d.life = random(1.2f, 3.0f);
-        drops.push_back(d);
+        add(d, MIST, 0.34f);
     }
 }
 
@@ -408,10 +416,48 @@ void SeaLife::splash(glm::vec3 p, glm::vec2 velocity, float strength){
             d.life = random(0.7f, 1.0f) + 0.9f * strength;
             d.velocity *= 0.8f;
         }
-        drops.push_back(d);
+        add(d, i % 3 == 0 ? MIST : DROP, i % 3 == 0 ? 0.34f : 0.8f);
     }
     if ((int)rings.size() >= RINGS) rings.erase(std::min_element(rings.begin(), rings.end(), [](const Ring& a, const Ring& b){ return a.strength < b.strength; }));
     rings.push_back({{p.x, p.z}, 0.0f, strength});
+}
+
+// A low, flat fan: most of the water goes out to the side, some of it is pulled along
+void SeaLife::spray(const Jet& jet){
+    const float fast = std::min(glm::length(jet.velocity), 24.0f);
+    if (fast < 0.1f) return;
+    const glm::vec3 along = glm::normalize(jet.velocity);
+    auto thrown = [&](float amount, auto make){
+        for (int i = (int)(amount * jet.strength * jet.seconds + random(0.0f, 1.0f)); i > 0; --i){
+            // spread over the way since the last frame, otherwise it would come in puffs
+            const float ago = random(0.0f, jet.seconds), high = random(0.0f, 1.0f);
+            Drop d{};
+            d.position = jet.position - jet.velocity * ago + along * random(-0.35f, 0.25f);
+            d.velocity = jet.out * (fast * random(0.10f, 0.26f)) + along * (fast * random(0.05f, 0.30f));
+            d.velocity.y = fast * (0.03f + 0.11f * high * high) * (0.7f + 0.5f * jet.strength);
+            d.position += d.velocity * ago;
+            d.age = ago;
+            make(d);
+        }
+    };
+    thrown(260.0f, [&](Drop& d){
+        d.start = random(0.05f, 0.10f);
+        d.growth = random(0.10f, 0.30f) * (0.6f + 0.6f * jet.strength);
+        d.life = random(0.35f, 0.80f);
+        add(d, SHEET, 0.62f);
+    });
+    thrown(420.0f, [&](Drop& d){
+        d.velocity *= random(0.9f, 1.45f);
+        d.start = random(0.003f, 0.008f);
+        d.life = 1.6f;
+        add(d, DROP, 0.6f);
+    });
+    thrown(24.0f, [&](Drop& d){
+        d.start = 0.12f;
+        d.growth = random(0.3f, 0.6f);
+        d.life = random(0.6f, 1.2f);
+        add(d, MIST, 0.10f);
+    });
 }
 
 bool SeaLife::hear(Sound& sound){
@@ -451,11 +497,14 @@ void SeaLife::drawSpray(){
         glVertexAttribPointer(1, 1, GL_FLOAT, GL_FALSE, sizeof(Drop), (void*)offsetof(Drop, alpha));
         glVertexAttribDivisor(1, 1);
         glEnableVertexAttribArray(2);
-        glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Drop), (void*)offsetof(Drop, growth));
+        glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(Drop), (void*)offsetof(Drop, t));
         glVertexAttribDivisor(2, 1);
         glEnableVertexAttribArray(3);
         glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, sizeof(Drop), (void*)offsetof(Drop, velocity));
         glVertexAttribDivisor(3, 1);
+        glEnableVertexAttribArray(4);
+        glVertexAttribPointer(4, 2, GL_FLOAT, GL_FALSE, sizeof(Drop), (void*)offsetof(Drop, water));
+        glVertexAttribDivisor(4, 1);
     }
     glBindVertexArray(sprayVAO);
     glBindBuffer(GL_ARRAY_BUFFER, sprayBuffer);

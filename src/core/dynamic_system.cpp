@@ -13,6 +13,8 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
         {
             createShadowTarget();
             createWaterMesh();
+            airplane.water.height = waterHeight;
+            airplane.water.depth = [waterHeight](glm::vec2 p){ return waterHeight - Village::height(p); };
             glGenVertexArrays(1, &rainVAO);
             // alpha 0 marks "nothing but sky" for the water shader
             reflection.setClearColor(glm::vec4(0.0f));
@@ -52,15 +54,29 @@ void DynamicSystem::update(float dt){
         if (sailing){
             villages.findObstacles({boat.getPos().x, boat.getPos().z}, boat.obstacles);
             traffic.addObstacles({boat.getPos().x, boat.getPos().z}, boat.obstacles);
+            if (airplane.isFloating()){
+                const glm::vec3 p = airplane.getPos(), nose = airplane.getDirection(), right = glm::cross(nose, Y_AXIS);
+                auto flat = [&p](glm::vec3 d){ return glm::vec2(p.x + d.x, p.z + d.z); };
+                boat.obstacles.push_back({flat(nose * 1.2f), flat(nose * -1.0f), 0.8f});
+                boat.obstacles.push_back({flat(nose * 0.5f + right * 2.3f), flat(nose * 0.5f - right * 2.3f), 0.3f});
+            }
             if (window) boat.readKeys(window);
         }
-        else if (!waiting) airplane.update(dt);
+        if (!waiting && isAirplaneVisible()) moveAirplane(dt);
         boat.update(dt, waveTime);
         if (sailing){
             const glm::vec3 bow = boat.getDirection();
             boat.moveCamera(camera, window, dt);
-            wake.update(dt, {boat.getPos().x, boat.getPos().z}, {bow.x, bow.z}, boat.getSpeed(), boat.getEngine());
+            wake.update(dt, {boat.getPos().x, boat.getPos().z}, {bow.x, bow.z}, boat.getSpeed(), boat.getEngine(), {});
         }
+        else if (airplane.sinceTouch() < 12.0f){
+            const glm::vec3 nose = airplane.getDirection(), v = airplane.getLinearVel();
+            const float speed = glm::length(glm::vec2(v.x, v.z));
+            // the faster it is, the higher it lies in the water
+            wake.update(dt, {airplane.getPos().x, airplane.getPos().z}, glm::normalize(glm::vec2(nose.x, nose.z) + 1e-5f), speed, 0.0f,
+                        {1.25f, 0.27f, airplane.getSkim() * glm::mix(0.35f, 0.13f, glm::smoothstep(3.0f, 11.0f, speed)), 0.5f, 0.25f});
+        }
+        else wake.stop();
         birds.update(dt, getPlayerPos(), storm > 0.4f ? -1.0f : sunHeight); // they don't like rain
         if (dt > 0.0f){
             glm::vec3 v = (camera.position - lastCamera) / dt;
@@ -84,10 +100,32 @@ void DynamicSystem::update(float dt){
         ships.clear();
         for (const Traffic::Ship& s : traffic.getShips()) ships.push_back(s.position);
         if (!waiting) seaLife.update(dt, getPlayerPos(), sailing ? boat.getVelocity() : glm::vec2(airplane.getDirection().x, airplane.getDirection().z), sailing, ships);
+        Airplane::Splash s;
+        while (airplane.splashed(s)){
+            if (!s.landing) seaLife.spray({s.position, s.velocity, s.out, s.strength, s.seconds});
+            else seaLife.addSound({SeaLife::Sound::SPLASH, s.position, std::min(0.25f + 0.9f * s.strength, 1.0f)});
+        }
         moveFac += moveVel * dt;
         moveFac -= (int)moveFac;
 }
 
+
+void DynamicSystem::moveAirplane(float dt){
+    const glm::vec2 p(airplane.getPos().x, airplane.getPos().z);
+    airplane.water.time = waveTime;
+    airplane.water.waves = getWaves();
+    airplane.water.obstacles.clear();
+    if (airplane.getPos().y < waterHeight + 4.0f){
+        villages.findObstacles(p, airplane.water.obstacles);
+        traffic.addObstacles(p, airplane.water.obstacles);
+        if (boat.isPlaced()){
+            const glm::vec2 b(boat.getPos().x, boat.getPos().z), bow(boat.getDirection().x, boat.getDirection().z);
+            airplane.water.obstacles.push_back({b + bow * 2.6f, b - bow * 2.4f, 1.3f});
+        }
+    }
+    airplane.crewed = !sailing;
+    airplane.update(dt);
+}
 
 float DynamicSystem::getWaves() const{
     return std::max(waveStrength, std::min(waveStrength * (1.0f + 0.9f * storm), 3.0f));
@@ -359,7 +397,7 @@ void DynamicSystem::drawReflection(){
     airplaneShader.use();
     airplaneShader.setMatrix("view", camera.getView());
     airplaneShader.setVec4("planeNorm", abovewater);
-    if (!sailing) airplane.draw(airplaneShader);
+    if (isAirplaneVisible()) airplane.draw(airplaneShader);
     drawBirds(true);
 
     reflection.unBind();
@@ -438,6 +476,11 @@ void DynamicSystem::draw(FrameBuffer& fbo){
     drawCrates(false);
     drawTraffic(false);
     drawAnimals(false);
+    // on the water you also see the floats below the surface
+    const bool floating = airplane.isFloating();
+    airplaneShader.use();
+    airplaneShader.setMatrix("view", camera.getView());
+    if (floating) airplane.draw(airplaneShader);
 
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 
@@ -457,11 +500,13 @@ void DynamicSystem::draw(FrameBuffer& fbo){
 
     airplaneShader.use();
     airplaneShader.setMatrix("view", camera.getView());
-    if (!sailing) airplane.draw(airplaneShader);
+    if (!sailing && !floating) airplane.draw(airplaneShader);
     drawBirds(false);
 
     sprayShader.use();
     sprayShader.setMatrix("view", camera.getView());
+    sprayShader.setVec3("cameraVelocity", cameraVelocity);
+    sprayShader.setFloat("waterHeight", waterHeight);
     seaLife.drawSpray();
 
     fbo.unBind();

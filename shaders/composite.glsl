@@ -330,7 +330,8 @@ void main(){
 
     if (targetStrength > 0.0)
         col = mix(col, vec3(0.10, 0.45, 1.10) * (0.35 + 0.65 * (1.0 - night)), 0.6 * targetColumn(dir, dist));
-    if (boltParts > 0 && flash > 0.0) col += bolt(dir, dist) * (1.0 - 0.6 * hazeAmount(distance(strikePos, camPos), far));
+    // from above, the clouds are in front of the lightning
+    if (boltParts > 0 && flash > 0.0) col += bolt(dir, dist) * (aboveClouds ? clouds.a : 1.0) * (1.0 - 0.6 * hazeAmount(distance(strikePos, camPos), far));
     if (night > 0.0 || storm > 0.0)
         col += airplaneLights(dir, dist, noise) + beacons(dir, dist);
 

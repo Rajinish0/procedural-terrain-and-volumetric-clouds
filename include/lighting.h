@@ -90,7 +90,8 @@ struct Lighting{
     float aurora = 0.0f;
 
     // bad weather, see Weather. strikePos is where the lightning is, at the height of the clouds
-    float storm = 0.0f, rain = 0.0f, wet = 0.0f, flash = 0.0f;
+    // above: 1 when the camera is above the clouds, the weather is good there
+    float storm = 0.0f, rain = 0.0f, wet = 0.0f, flash = 0.0f, above = 0.0f;
     glm::vec3 strikePos = glm::vec3(0.0f);
 
     // fog that lies on the water, 0 = none. fogBottom is the height of the water
@@ -165,9 +166,11 @@ struct Lighting{
     }
 
     // under thick clouds everything is gray, and there are hardly any shadows. Call it last
-    void addStorm(float storm, float rain){
+    void addStorm(float storm, float rain, float above = 0.0f){
         this->storm = storm;
         this->rain = rain;
+        this->above = above;
+        storm *= 1.0f - above;
         auto brightness = [](glm::vec3 c){ return glm::dot(c, glm::vec3(0.2126f, 0.7152f, 0.0722f)); };
         const float horizon = brightness(skyHorizon), zenith = brightness(skyZenith);
         skyAmbient = glm::mix(skyAmbient, glm::vec3(0.88f, 0.98f, 1.06f) * brightness(skyAmbient) * 0.66f, storm);
@@ -210,7 +213,7 @@ struct Lighting{
         shader.setVec3("beamDir", beamDir);
         shader.setFloat("beamStrength", beamStrength);
         shader.setFloat("fog", fog);
-        shader.setFloat("storm", storm);
+        shader.setFloat("storm", storm * (1.0f - above));
         shader.setFloat("rain", rain);
         shader.setFloat("wet", wet);
         shader.setFloat("flash", flash);

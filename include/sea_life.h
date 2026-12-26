@@ -28,7 +28,15 @@ public:
         glm::vec3 spine[SPINE]; // from the nose to the tail
         float heading, roll;
     };
-    struct Drop{ glm::vec3 position; float size, alpha; glm::vec3 velocity; float age, life, growth, start; };
+    // SHEET: a piece of thrown up water that tears apart
+    enum Water {DROP, MIST, SHEET};
+    struct Drop{
+        glm::vec3 position; float size, alpha; glm::vec3 velocity;
+        float t, water, seed; // t: 0..1, how much of its life is over
+        float age, life, growth, start, dense;
+    };
+    // something that cuts through the water and throws it out to a side
+    struct Jet{ glm::vec3 position, velocity, out; float strength, seconds; };
     struct Ring{ glm::vec2 position; float age, strength; }; // on the water, after a splash
     struct Sound{ enum Kind {BLOW, SPLASH} kind; glm::vec3 position; float volume; };
 
@@ -50,6 +58,9 @@ public:
     void draw(Shader& shader, const std::function<float(glm::vec3)>& sunlit);
     void drawSpray();
     void apply(Shader& waterShader) const;
+
+    void spray(const Jet& jet);
+    void addSound(Sound sound) { sounds.push_back(sound); }
 
     bool hear(Sound& sound);
 
@@ -88,6 +99,7 @@ private:
     void blow(glm::vec3 p, glm::vec2 forwards, float strength, float dt);
     void splash(glm::vec3 p, glm::vec2 velocity, float strength);
     void createMeshes();
+    void add(Drop d, Water water, float dense);
     float random(float from, float to){ return std::uniform_real_distribution<float>(from, to)(generator); }
 
     float waterHeight;
@@ -103,6 +115,7 @@ private:
 
     std::vector<Animal> animals;
     std::vector<Drop> drops;
+    unsigned int added = 0;
     std::vector<Ring> rings;
     std::vector<Sound> sounds;
 

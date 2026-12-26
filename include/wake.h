@@ -14,14 +14,20 @@ The boat pushes the water away in front and leaves a hole behind, everything els
 class Wake{
 public:
     static constexpr int SIZE = 384;
-    static constexpr float TEXEL = 0.5f; // world units
 
     Wake() = default;
     ~Wake();
     Wake(const Wake&) = delete;
     Wake& operator=(const Wake&) = delete;
 
-    void update(float dt, glm::vec2 boat, glm::vec2 direction, float speed, float engine);
+    struct Hull{
+        float length = 3.8f, width = 1.25f; // half of them
+        float push = 1.0f;                  // how deep it is in the water, 0..1
+        float apart = 0.0f;                 // two floats, this far from the middle
+        float texel = 0.5f;                 // world units, small things need smaller ones
+    };
+
+    void update(float dt, glm::vec2 boat, glm::vec2 direction, float speed, float engine, Hull hull);
 
     // forgets everything, the next update starts with calm water
     void stop() { running = false; }
@@ -37,6 +43,7 @@ private:
     bool running = false;
     glm::ivec2 corner = glm::ivec2(0); // in texels
     glm::vec2 lastBoat = glm::vec2(0.0f), lastDirection = glm::vec2(0.0f, -1.0f);
+    float lastPush = 0.0f, texel = 0.5f;
     float rest = 0.0f; // time that is not simulated yet
     std::unique_ptr<ComputeShader> shader;
 };

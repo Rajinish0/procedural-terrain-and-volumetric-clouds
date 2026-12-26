@@ -30,6 +30,15 @@ public:
     void set(float rain); // changes to it at once, for the slider
     void toggle(); // starts a shower or ends it
 
+    // How much of the rain there is at this height, it falls out of the lower side of the clouds
+    static float rainAt(float height, float cloudBottom){
+        return 1.0f - glm::smoothstep(cloudBottom - 2.0f, cloudBottom + 12.0f, height);
+    }
+    // 0 below the clouds, 1 above them where the sun shines
+    static float aboveClouds(float height, float cloudBottom, float cloudTop){
+        return glm::smoothstep(glm::mix(cloudBottom, cloudTop, 0.25f), glm::mix(cloudBottom, cloudTop, 0.85f), height);
+    }
+
     // view is the direction in which the player looks, cloud the height of the lower side of the clouds
     void update(float dt, glm::vec2 player, glm::vec2 view, float cloud, const std::function<float(glm::vec2)>& ground);
 

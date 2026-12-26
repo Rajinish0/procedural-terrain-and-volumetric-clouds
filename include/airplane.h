@@ -15,6 +15,8 @@
 #include "packet.h"
 #include "audio_manager.h"
 #include "lighting.h"
+#include "boat.h"
+#include "shape_mesh.h"
 #include <memory>
 #include <functional>
 
@@ -36,6 +38,9 @@ struct AirplaneParameters
 };
 
 
+/*
+A seaplane: it can land on the water, sail around on its floats and take off again.
+*/
 class Airplane : public Model, public RigidBody {
 public:
     Airplane(const AirplaneParameters &parameters);
@@ -103,6 +108,26 @@ public:
 
     bool dropPackage;
 
+    // Without a depth there isn't any water. The time is the one of the waves
+    struct Water{
+        float height = 0.0f;
+        std::function<float(glm::vec2)> depth;
+        float time = 0.0f, waves = 1.0f;
+        std::vector<Boat::Obstacle> obstacles;
+    };
+    Water water;
+    bool crewed = true; // otherwise the engine stops, and it only rocks on the water
+
+    static constexpr float KEEL = 0.86f, DRAFT = 0.15f; // below its position, and how deep it lies in the water
+    bool isFloating() const { return sinceWater < 0.4f; }
+    float getContact() const { return contact; } // 0..1, how much the floats touch the water
+    float getSkim() const { return skim; } // the same, but also a little above the water
+    float sinceTouch() const { return sinceWater; }
+
+    // where a float hits the water (landing), or cuts through it and throws it out to a side
+    struct Splash{ glm::vec3 position, velocity; float strength; bool landing; glm::vec3 out; float seconds; };
+    bool splashed(Splash& splash);
+
 private:
     Camera *camera = nullptr;
     Window *window = nullptr;
@@ -153,6 +178,21 @@ private:
     void flyOriginal(float dt);
     void flyRealistic(float dt);
     void stepRealistic(float dt);
+
+    // --- on the water
+    float contact = 0.0f, sinceWater = 1e6f, impact = 0.0f, skim = 0.0f;
+    std::vector<Splash> splashes;
+    float cameraDown = 0.0f;
+    bool nearWater() const;
+    // adds the forces of the water, and returns how it turns now
+    glm::vec3 touchWater(float dt, glm::vec3& acc, glm::vec3 spin);
+    void stayAfloat();
+    void turnTowards(glm::vec3 spin, float amount);
+
+    std::vector<bool> hidden; // the wheels
+    ShapeMesh floats, waterRudder;
+    void createFloats();
+    void drawFloats(Shader& shader, const glm::mat4& base);
 
     void updateProperties();
 

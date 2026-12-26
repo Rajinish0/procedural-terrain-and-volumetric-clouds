@@ -3,6 +3,7 @@
 #include "common.glsl"
 
 in vec2 texCoord;
+in vec3 paint;
 in vec3 normal;
 in vec3 toCam;
 in vec3 position;
@@ -10,6 +11,7 @@ out vec4 fcol;
 
 uniform sampler2D texture_diffuse1;
 uniform float opacity = 1.0;
+uniform bool painted = false; // the floats
 uniform vec3 lampPos[3];   // position lights of the airplane
 uniform vec3 lampColor[3];
 
@@ -28,14 +30,14 @@ void main()
 			discard;
 	}
 
-	vec4 tcol = texture(texture_diffuse1, texCoord);
+	vec4 tcol = painted ? vec4(1.0) : texture(texture_diffuse1, texCoord);
 	float finAlpha = tcol.a * opacity;
 	if (finAlpha < 0.5)
 		discard;
 
 	vec3 N = normalize(normal);
 	vec3 V = normalize(toCam);
-	vec3 albedo = pow(tcol.rgb, vec3(2.2));
+	vec3 albedo = painted ? paint : pow(tcol.rgb, vec3(2.2));
 
 	vec3 light = sunColor * max(dot(N, sunDirection), 0.0) + skyAmbient * (0.75 + 0.35 * N.y);
 	light += beamLight(position, N);

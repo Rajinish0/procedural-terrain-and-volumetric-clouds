@@ -129,3 +129,26 @@ TEST(SeaLifeTest, TheyComeByThemselves){
     sea.update(DT, {0.0f, WATER, 0.0f}, {0.0f, 0.0f}, true, {});
     EXPECT_TRUE(sea.getAnimals().empty());
 }
+
+TEST(SeaLifeTest, JetsThrowALowFanOfWaterToTheirSide){
+    SeaLife sea(WATER, deepSea, 5);
+    const glm::vec3 velocity(0.0f, 0.0f, -20.0f), out(1.0f, 0.0f, 0.0f);
+    glm::vec3 p(0.0f, WATER + 0.03f, 0.0f);
+    size_t most = 0;
+    for (int i = 0; i < 180; ++i){
+        p += velocity * DT;
+        sea.spray({p, velocity, out, 1.0f, DT});
+        sea.update(DT, p, {0.0f, -20.0f}, true, {});
+        most = std::max(most, sea.getDrops().size());
+        for (const SeaLife::Drop& d : sea.getDrops()){
+            ASSERT_GE(d.position.x, -0.01f);
+            ASSERT_LT(d.position.x, 8.0f); // the fastest drop, 7.5 per second, is in the air for about a second
+            ASSERT_LT(d.position.y, WATER + 1.5f);
+            ASSERT_GT(d.position.z, p.z - 1.0f); // not in front of the plane
+        }
+    }
+    EXPECT_GT(most, 200u);
+    EXPECT_LT(most, 900u); // four of them are never as strong as this at the same time
+    for (int i = 0; i < 120; ++i) sea.update(DT, p, {0.0f, -20.0f}, true, {});
+    EXPECT_TRUE(sea.getDrops().empty());
+}

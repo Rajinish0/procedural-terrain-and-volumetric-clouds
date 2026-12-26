@@ -14,6 +14,9 @@ uniform float dt;
 uniform vec2 boat, direction, oldBoat, oldDirection;
 uniform float speed;  // of the boat
 uniform float engine; // -1..1
+uniform vec2 size;    // half its length and half its width
+uniform float apart; // two floats, this far from the middle, 0 for a boat
+uniform float push, oldPush; // how deep it is in the water, 0..1
 
 const float WAVE_SPEED = 5.0;
 
@@ -26,9 +29,9 @@ vec4 load(ivec2 p){
 // 1 in the middle of the boat, 0 outside
 float hull(vec2 p, vec2 middle, vec2 dir){
     p -= middle;
-    float along = dot(p, dir), side = dot(p, vec2(-dir.y, dir.x));
-    float width = 1.25 * (1.0 - 0.75 * smoothstep(0.5, 3.8, along));
-    return smoothstep(1.25, 0.45, length(vec2(along / 3.8, side / width)));
+    float along = dot(p, dir), side = abs(dot(p, vec2(-dir.y, dir.x))) - apart;
+    float width = size.y * (1.0 - 0.75 * smoothstep(0.13 * size.x, size.x, along));
+    return smoothstep(1.25, 0.45, length(vec2(along / size.x, side / width)));
 }
 
 float hash(vec2 p){
@@ -51,16 +54,25 @@ void main(){
 
     vec2 p = (corner + vec2(px) + 0.5) * texel;
     float now = hull(p, boat, direction), before = hull(p, oldBoat, oldDirection);
-    height += 0.50 * (now - before);
+    height += 0.50 * (now * push - before * oldPush);
 
     // the propeller stirs up the water, and the bow breaks it at higher speed
     vec2 q = p - boat;
     float along = dot(q, direction), side = dot(q, vec2(-direction.y, direction.x));
     float noise = 0.4 + 1.2 * hash(corner + vec2(px) + fract(boat * 7.31) * 61.0);
-    float stern = exp(-pow((along + 4.0) / 0.9, 2.0) - pow(side / 0.95, 2.0));
-    foam += noise * stern * (1.6 * abs(engine) + 0.35 * abs(speed)) * dt;
-    float edge = exp(-pow((abs(side) - 1.25 * (1.0 - 0.75 * smoothstep(0.3, 3.6, along))) / 0.40, 2.0)) * smoothstep(4.0, 3.0, along) * smoothstep(-4.0, -1.0, along);
-    foam += noise * edge * 3.0 * smoothstep(4.0, 14.0, speed) * dt;
+    if (apart > 0.0){
+        // a white line behind each float, and next to it what falls down from the spray
+        float touching = smoothstep(-1.4, -0.8, along) * smoothstep(0.6, 0.1, along), fast = push > 0.0 ? smoothstep(2.0, 13.0, speed) * speed : 0.0;
+        float line = exp(-pow((abs(side) - apart) / 0.26, 2.0)), fallen = exp(-pow((abs(side) - apart - 0.9) / 0.7, 2.0));
+        foam += noise * touching * fast * (0.75 * line + 0.13 * fallen) * dt;
+    }
+    else{
+        float stern = exp(-pow((along + size.x + 0.2) / 0.9, 2.0) - pow(side / (0.76 * size.y), 2.0));
+        foam += noise * stern * (1.6 * abs(engine) + 0.35 * abs(speed)) * push * dt;
+        float far = along * 3.8 / size.x;
+        float edge = exp(-pow((abs(side) - size.y * (1.0 - 0.75 * smoothstep(0.3, 3.6, far))) / 0.40, 2.0)) * smoothstep(4.0, 3.0, far) * smoothstep(-4.0, -1.0, far) * push;
+        foam += noise * edge * 3.0 * smoothstep(4.0, 14.0, speed) * dt;
+    }
 
     // waves leave the area instead of coming back from its edge
     vec2 border = min(vec2(px), vec2(textureSize(state, 0) - 1 - px));

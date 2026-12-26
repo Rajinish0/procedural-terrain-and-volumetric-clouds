@@ -63,6 +63,11 @@ namespace game {
 			this->dropped)
 		{
 			hasTarget = false;
+			if (params->airplane.isFloating()){ // handed over on the water
+				flareStart = player + glm::vec3(0.0f, 1.5f, 0.0f);
+				flareTime = 0.0f;
+				if (params->audio) params->audio->play2D("audio/bell.wav");
+			}
 		}
 		updateDeliveries(dt);
 		if (!hasTarget) findTarget();
@@ -107,7 +112,7 @@ namespace game {
 			rainPlaying = true;
 		}
 		// the engine of the airplane is much louder
-		if (rainPlaying) audio->setLoop("audio/rain.wav", weather.getRain() * (world.isSailing() ? 0.5f : 0.3f), 1.0f);
+		if (rainPlaying) audio->setLoop("audio/rain.wav", weather.getRain() * Weather::rainAt(params->camera.position.y, params->cloudSystem.getCloudBottom()) * (world.isSailing() ? 0.5f : 0.3f), 1.0f);
 	}
 
 	// horns of the ships, whales and dolphins
@@ -222,6 +227,10 @@ namespace game {
 			params->airplane.setEngineSound(0.25f + 0.35f * power, 0.40f + 0.22f * power);
 		}
 		else if (starting) params->airplane.setEngineSound(0.0f, 0.4f);
+		else if (params->airplane.isFloating() && params->airplane.realistic){
+			const float power = std::min(params->airplane.getEngine() * 2.0f, 1.0f);
+			params->airplane.setEngineSound(0.3f + 0.7f * power, 0.55f + 0.45f * power);
+		}
 		else params->airplane.setEngineSound(1.0f, 1.0f);
 	}
 
@@ -243,7 +252,9 @@ namespace game {
 		lighting.fogBottom = params->terrainSystem.waterHeight;
 		const bool sailing = params->terrainSystem.isSailing();
 		lighting.addAurora(aurora);
-		lighting.addStorm(weather.getStorm(), weather.getRain());
+		const float height = params->camera.position.y, cloudBottom = params->cloudSystem.getCloudBottom();
+		lighting.addStorm(weather.getStorm(), weather.getRain() * Weather::rainAt(height, cloudBottom),
+						  Weather::aboveClouds(height, cloudBottom, params->cloudSystem.getCloudTop()));
 		lighting.wet = weather.getWetness();
 		lighting.flash = weather.getFlash();
 		lighting.strikePos = weather.getStrikePos();

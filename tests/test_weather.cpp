@@ -121,3 +121,19 @@ TEST(WeatherTest, StormIsDarkerAndChangesNothingWithoutIt) {
     EXPECT_LT(wet.skyHorizon.g, before.skyHorizon.g);
     EXPECT_LT(wet.sunColor.g, before.sunColor.g * 0.2f);
 }
+
+TEST(WeatherTest, ItOnlyRainsBelowTheClouds) {
+    const float bottom = 160.0f, top = 240.0f;
+    EXPECT_FLOAT_EQ(Weather::rainAt(20.0f, bottom), 1.0f);
+    EXPECT_FLOAT_EQ(Weather::rainAt(bottom + 15.0f, bottom), 0.0f);
+    EXPECT_FLOAT_EQ(Weather::aboveClouds(bottom, bottom, top), 0.0f);
+    EXPECT_FLOAT_EQ(Weather::aboveClouds(top, bottom, top), 1.0f);
+
+    // above them the sun shines as if there was no storm, but the clouds and the waves still know about it
+    const Lighting before = Lighting::at(glm::radians(90.0f));
+    Lighting above = before;
+    above.addStorm(1.0f, 0.0f, 1.0f);
+    EXPECT_NEAR(above.skyHorizon.g, before.skyHorizon.g, 1e-6f);
+    EXPECT_NEAR(above.sunColor.g, before.sunColor.g, 1e-6f);
+    EXPECT_FLOAT_EQ(above.storm, 1.0f);
+}

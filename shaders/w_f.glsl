@@ -189,6 +189,10 @@ void main(){
     // foam behind the boat breaks up into patches while it disappears
     float churned = saturate(trail.g);
     float fine = texture(noiseMap, p / 2.3).r * 0.5 + texture(noiseMap, p.yx / 5.1).g * 0.5;
+    // small bubbles, only close to the camera
+    float close = smoothstep(45.0, 10.0, dist);
+    if (close > 0.0 && churned > 0.0)
+        fine = mix(fine, fine * 0.55 + 0.45 * (texture(noiseMap, p / 0.83).g * 0.55 + texture(noiseMap, p.yx / 0.37).r * 0.45), close);
     float patches = smoothstep(0.86, 0.36, fine + 0.55 * (1.0 - churned)) * (0.55 + 0.45 * fine);
     foam = max(foam, patches * smoothstep(0.02, 0.35, churned));
     // the bubbles below the surface make the water lighter
