@@ -3,6 +3,7 @@
 
 #include <glad/glad.h>
 #include <glm/glm.hpp>
+#include <functional>
 #include <future>
 #include <map>
 #include <utility>
@@ -12,7 +13,7 @@
 #include "villages.h"
 
 /*
-The trees of one village cell. They grow where e_f.glsl paints the ground as forest, a few stand
+The trees of one village cell. They grow where terrain.glsl paints the ground as forest, a few stand
 on the meadows and between the houses. Everything only depends on the cell.
 */
 struct Forest{
@@ -37,7 +38,7 @@ struct Forest{
 
     static Forest plant(glm::ivec2 cell, float waterHeight, const Village& village);
 
-    // 0..1, how much of the ground is painted as forest, the same as in e_f.glsl
+    // 0..1, how much of the ground is painted as forest, the same as in terrain.glsl
     static float density(glm::vec2 world, float altitude);
 };
 
@@ -58,8 +59,10 @@ public:
     void update(glm::vec3 camera, const Villages& villages);
 
     // The shadow map around the camera, it is only rendered again when it has to change.
+    // drawOthers adds what else casts shadows there, changed tells that this looks different now.
     // The shader has to be in use
-    void drawShadows(Shader& shader, glm::vec3 viewDirection, glm::vec3 lightDirection);
+    void drawShadows(Shader& shader, glm::vec3 viewDirection, glm::vec3 lightDirection, bool changed,
+                     const std::function<void(const glm::mat4&)>& drawOthers);
 
     // the shadow map for shaders that include village.glsl. The shader has to be in use
     void bind(Shader& shader, bool reflected = false) const;
@@ -88,6 +91,7 @@ private:
     glm::vec3 camera = glm::vec3(0.0f);
     std::map<Cell, Entry> entries;
     std::map<Cell, std::future<Forest>> pending;
+    bool wasEnabled = true;
     bool waiting = true; // for a village, the trees have to know where the houses are
 
     TreeModels models;

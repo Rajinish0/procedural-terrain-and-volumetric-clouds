@@ -22,7 +22,7 @@ public:
     };
     Water water;
 
-    static constexpr float KEEL = 0.86f, DRAFT = 0.15f; // below the position of the plane, and how deep it lies in the water
+    static constexpr float KEEL = 1.72f, DRAFT = 0.30f; // below the position of the plane, and how deep it lies in the water
 
     // once per picture, before the plane moves
     void update(float dt);

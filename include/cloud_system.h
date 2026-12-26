@@ -55,7 +55,7 @@ private:
     GLuint compT = 0, cloudT = 0, cloudDistT = 0, fogT = 0;
     glm::ivec2 size = glm::ivec2(0), halfSize = glm::ivec2(0);
     void resize(glm::ivec2 size);
-    float planeShadowSize = REngine::PLANE_SHADOW_SIZE, planeShadowStart = 2.8f;
+    float planeShadowSize = REngine::PLANE_SHADOW_SIZE, planeShadowStart = 5.5f;
     bool planeShadowOnWater = false;
     float storm = 0.0f;
     ComputeShader compositeShader{"shaders/composite.glsl"};

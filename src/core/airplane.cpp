@@ -35,7 +35,7 @@ void Airplane::updatePackets(float dt)
     if (dropPackage && coolDown <= 0.0f){
         coolDown = MAX_COOL_DOWN;
         if (!isFloating()){ // otherwise it is handed over
-            packets.emplace_back(airDropModel, pos + glm::vec3(0.0f, -2.0f, 0.0f), linearVel);
+            packets.emplace_back(airDropModel, pos + glm::vec3(0.0f, -3.0f, 0.0f), linearVel);
             if (audioMgr) audioMgr->play2D(packetSound);
         }
         onDrop();
@@ -122,12 +122,12 @@ void Airplane::updateCamera(float dt){
     // doesn't tilt quite as much as the plane
     chase.follow(*camera, keys, this->pos + Y_AXIS * REngine::CAMERA_HEIGHT,
                  std::atan2(nose.z, nose.x), getClimb() * 0.85f * (1.0f - cameraDown) - glm::radians(9.0f) * cameraDown, cameraDistance,
-                 glm::clamp((speed - REngine::CRUISE_SPEED) * 0.1f, -1.0f, 4.0f), cameraFollow, dt);
+                 glm::clamp((speed - REngine::CRUISE_SPEED) * 0.14f, -1.5f, 5.5f), cameraFollow, dt);
 
     // look at the plane from the front while C is held
     if (keys && glfwGetKey(keys, GLFW_KEY_C) == GLFW_PRESS){
         glm::vec3 ahead = glm::normalize(glm::vec3(nose.x, 0.0f, nose.z));
-        ChaseCamera::lookFrom(*camera, this->pos, ahead * 3.8f - glm::cross(ahead, Y_AXIS) * 2.4f + Y_AXIS * 0.8f);
+        ChaseCamera::lookFrom(*camera, this->pos, ahead * 7.6f - glm::cross(ahead, Y_AXIS) * 4.8f + Y_AXIS * 1.6f);
     }
 
     // not below the water, and not in the beach behind the plane
@@ -153,6 +153,6 @@ const std::vector<Packet> &Airplane::getPackets()
 void Airplane::addConfigParamsToImgui(){
     ImGui::Checkbox("Landing Light", &landingLight);
     ImGui::SliderFloat("Camera Follow", &cameraFollow, 1.0f, 15.0f);
-    ImGui::SliderFloat("Camera Distance", &cameraDistance, 5.0f, 25.0f);
+    ImGui::SliderFloat("Camera Distance", &cameraDistance, 9.0f, 35.0f);
     flight.addConfigParamsToImgui();
 }

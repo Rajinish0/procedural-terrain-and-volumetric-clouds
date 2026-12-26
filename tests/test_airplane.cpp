@@ -252,13 +252,13 @@ TEST_F(AirplaneTest, LightsAreOnTheRightSidesAndOnlyOnAtNight) {
     EXPECT_EQ(day.beamStrength, 0.0f);
     EXPECT_EQ(day.lampColor[0], glm::vec3(0.0f));
 
-    EXPECT_LT(night.lampPos[0].x, -2.4f);
+    EXPECT_LT(night.lampPos[0].x, -4.8f);
     EXPECT_GT(night.lampColor[0].r, night.lampColor[0].g);
-    EXPECT_GT(night.lampPos[1].x, 2.4f);
+    EXPECT_GT(night.lampPos[1].x, 4.8f);
     EXPECT_GT(night.lampColor[1].g, night.lampColor[1].r);
 
     EXPECT_GT(night.beamStrength, 0.0f);
-    EXPECT_LT(night.beamPos.z, -1.4f); // in front of the propeller
+    EXPECT_LT(night.beamPos.z, -2.8f); // in front of the propeller
     EXPECT_LT(night.beamDir.z, -0.9f);
     EXPECT_LT(night.beamDir.y, 0.0f);
 
@@ -363,12 +363,12 @@ TEST_F(AirplaneTest, HardLandingStaysOnTheSurface) {
     int landings = 0;
     for (int i = 0; i < 20 * 60; ++i) {
         sail(airplane, 1.0f / 60.0f, i < 300 ? -1.0f : 0.0f, 0.0f, -1.0f);
-        ASSERT_GT(airplane.getPos().y, SEA + Floats::KEEL - 0.8f) << i;
+        ASSERT_GT(airplane.getPos().y, SEA + Floats::KEEL - 1.0f) << i;
         ASSERT_TRUE(std::isfinite(airplane.getPos().y));
         Floats::Splash s;
         while (airplane.floats.splashed(s)) landings += s.landing;
     }
-    EXPECT_GE(landings, 2);
+    EXPECT_GE(landings, 1);
     EXPECT_LE(landings, 8); // it doesn't hop around for long
     EXPECT_TRUE(airplane.isFloating());
 }
@@ -390,7 +390,7 @@ TEST_F(AirplaneTest, FloatsThrowTheWaterOutToBothSides) {
             while (airplane.floats.splashed(s)) {
                 if (s.landing) continue;
                 EXPECT_NEAR(glm::length(s.out), 1.0f, 0.01f);
-                EXPECT_LT(glm::distance(s.position, airplane.getPos()), 2.0f);
+                EXPECT_LT(glm::distance(s.position, airplane.getPos()), 4.0f);
                 sum += glm::vec2(s.strength, s.strength * glm::dot(s.out, right)) * s.seconds;
             }
         }

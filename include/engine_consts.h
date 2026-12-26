@@ -42,13 +42,13 @@ namespace REngine{
     constexpr float MAX_CLIMB_ANGLE    = 45.0f;  // the camera can't look up or down further than this
 
     // the airplane as seen from the sun
-    constexpr int   PLANE_SHADOW_RESOLUTION = 256;
-    constexpr float PLANE_SHADOW_SIZE  = 3.2f;   // half the width of the area, the wings reach 2.5
+    constexpr int   PLANE_SHADOW_RESOLUTION = 512;
+    constexpr float PLANE_SHADOW_SIZE  = 6.2f;   // half the width of the area, the wings reach 5.1
 
     // chase camera
     constexpr float CAMERA_FOLLOW      = 2.4f;   // how fast it swings behind the plane, per second
-    constexpr float CAMERA_DISTANCE    = 9.5f;
-    constexpr float CAMERA_HEIGHT      = 1.2f;   // it looks at a point this far above the plane
+    constexpr float CAMERA_DISTANCE    = 14.5f;
+    constexpr float CAMERA_HEIGHT      = 2.0f;   // it looks at a point this far above the plane
     constexpr float CAMERA_RETURN_TIME = 1.5f;   // seconds without the mouse until it goes back
     constexpr float MOUSE_LOOK_SPEED   = 0.25f;  // degrees per pixel
     constexpr float CAMERA_MAX_PITCH   = 44.0f;

@@ -90,7 +90,7 @@ void main(){
     world = positionHeight.xyz + p;
     colorSeed = size.yw;
 
-    // are the mountains in the way? The same as in e_f.glsl
+    // are the mountains in the way? The same as in terrain.glsl
     float horizon = dot(horizonsA, horizonWeights[0]) + dot(horizonsB, horizonWeights[1]) + dot(horizonsC, horizonWeights[2]);
     sunlit = smoothstep(-0.05, 0.05, asin(clamp(sunDirection.y, -1.0, 1.0)) - horizon * 1.5707963);
 

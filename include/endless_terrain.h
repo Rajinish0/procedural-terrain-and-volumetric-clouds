@@ -20,8 +20,10 @@
 const int SIZE = 241;
 const int chunkSize = SIZE - 1;
 const int LOD_STEPS[] = {1, 2, 4, 8}; // all divide chunkSize, otherwise a mesh ends before its chunk does
+const float LOD_DISTANCES[] = {66.0f, 170.0f, 420.0f}; // a coarser mesh begins there. The grass needs the finest one
 const int LIGHT_SIZE = 61;            // resolution of the horizon map of a chunk
 const float VIEW_RADIUS = 9.7f;       // in chunks, a bit more than FAR_VIEW
+const float DETAIL_DISTANCE = 3.0f;   // in chunks, see terrain.glsl
 const int CACHED_CHUNKS = 330;        // a circle with VIEW_RADIUS has 295, so none is needed twice
 const int UPLOADS_PER_DRAW = 6;       // limits the hitch when many chunks finish at once
 const float SCALE = 100.0f;
@@ -104,8 +106,14 @@ public:
     // whether everything that was needed for the last picture was there
     bool isComplete() const { return complete; }
 
-    // lodBias > 0 draws coarser meshes (used for the water reflection)
-    void draw(Shader& shader, int lodBias = 0);
+    // Beyond DETAIL_DISTANCE another shader can take over. lodBias > 0 draws coarser meshes (used for
+    // the water reflection)
+    void draw(Shader& shader, Shader& farShader, int lodBias = 0);
+    void draw(Shader& shader, int lodBias = 0) { draw(shader, shader, lodBias); }
+
+    // The textures of the chunk with that center / SCALE. The shader has to be in use, false when
+    // it isn't ready
+    bool bindChunk(Shader& shader, glm::ivec2 chunk);
 
 private:
     E_T_TYPES::MESH_VEC LODMeshes;

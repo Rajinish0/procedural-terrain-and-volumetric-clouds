@@ -50,6 +50,14 @@ struct Village{
 
     // height of the drawn terrain in world units
     static float height(glm::vec2 world, int octaves = 8);
+
+    // How high the mountains rise in every direction of the sun, seen from that point, see bakeHorizons
+    // in endless_terrain.cpp. The first step and how much longer each one is than the one before
+    static void measureHorizons(glm::vec3 from, glm::u8vec4 (&horizons)[3], float step, float growth);
+
+    // distance to the closest building. 1e9f where none is around, negative inside of one
+    float toHouse(glm::vec2 p) const;
+    bool isPath(glm::vec2 p) const;
 };
 
 class Villages{

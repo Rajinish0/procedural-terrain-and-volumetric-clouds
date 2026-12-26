@@ -24,18 +24,6 @@ namespace {
         return glm::mix(glm::mix(texel(x, y), texel(x + 1, y), f.x), glm::mix(texel(x, y + 1), texel(x + 1, y + 1), f.x), f.y);
     }
 
-    void measureHorizons(Forest::Tree& tree){
-        const glm::vec2 p(tree.position.x, tree.position.z);
-        const float h = tree.position.y + tree.height * 0.6f;
-        for (int k = 0; k < SunPath::HORIZONS; ++k){
-            const glm::vec2 dir = SunPath::compassDirection(glm::pi<float>() * k / (SunPath::HORIZONS - 1));
-            float slope = 0.0f;
-            for (float t = 7.0f; t < 260.0f; t *= 1.42f)
-                slope = std::max(slope, (Village::height(p + dir * t, 4) - h) / t);
-            tree.horizons[k / 4][k % 4] = (glm::u8)(std::atan(slope) / glm::half_pi<float>() * 255.0f + 0.5f);
-        }
-        tree.horizons[2][3] = 255;
-    }
 }
 
 float Forest::density(glm::vec2 p, float altitude){
@@ -52,27 +40,6 @@ Forest Forest::plant(glm::ivec2 cell, float water, const Village& village){
     auto byte = [](float v){ return (glm::u8)(glm::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
     const glm::vec2 corner = glm::vec2(cell) * Village::CELL;
 
-    // 1e9 where no house is around, negative inside of one
-    auto toHouse = [&](glm::vec2 p){
-        float closest = 1e9f;
-        if (!village.exists) return closest;
-        for (int type : {Village::HOUSE, Village::TOWER, Village::LIGHTHOUSE, Village::PIER}){
-            for (const Village::Building& b : village.buildings[type]){
-                const float r = 0.5f * (type == Village::PIER ? b.size.x : std::max(b.size.x, b.size.z));
-                closest = std::min(closest, glm::distance(p, glm::vec2(b.position.x, b.position.z)) - r
-                                            - (type == Village::LIGHTHOUSE ? 8.0f : 0.0f));
-            }
-        }
-        return closest;
-    };
-    auto onPath = [&](glm::vec2 p){
-        if (!village.exists) return false;
-        const glm::vec2 uv = (p - glm::vec2(village.center.x, village.center.z)) / (2.0f * Village::EXTENT) + 0.5f;
-        if (uv.x < 0.0f || uv.y < 0.0f || uv.x >= 1.0f || uv.y >= 1.0f) return false;
-        const glm::ivec2 texel(uv * (float)Village::GROUND_SIZE);
-        return village.ground[texel.y * Village::GROUND_SIZE + texel.x].b > 25;
-    };
-
     // which trees are close is looked up in a grid
     const int n = (int)std::ceil(Village::CELL / SPACING);
     std::vector<glm::vec2> grid(n * n, glm::vec2(1e9f));
@@ -86,11 +53,11 @@ Forest Forest::plant(glm::ivec2 cell, float water, const Village& village){
         // the cheap checks first
         const float altitude = Village::height(p, 5) - water;
         if (altitude < 2.0f || altitude > 48.0f) continue;
-        const float house = toHouse(p);
+        const float house = village.toHouse(p);
         const float wood = density(p, altitude);
         float chance = glm::mix(0.016f, 0.80f, wood);
         if (house < 13.0f) chance = 0.022f; // gardens
-        if (dice > chance || house < 2.2f || onPath(p)) continue;
+        if (dice > chance || house < 2.2f || village.isPath(p)) continue;
 
         const glm::ivec2 g(glm::min(local / SPACING, (float)n - 1.0f));
         bool free = true;
@@ -117,7 +84,7 @@ Forest Forest::plant(glm::ivec2 cell, float water, const Village& village){
         // the roots of the lower side are in the ground too
         tree.position = glm::vec3(p.x, ground - 0.12f - 0.18f * steep, p.y);
         tree.look = glm::u8vec4(byte(kind == SPRUCE ? 0.21f + 0.09f * other : 0.30f + 0.09f * turn), byte(color), byte(turn), byte(random(0, 1)));
-        measureHorizons(tree);
+        Village::measureHorizons(tree.position + Y_AXIS * tree.height * 0.6f, tree.horizons, 7.0f, 1.42f);
 
         grid[g.y * n + g.x] = local;
         const glm::ivec2 t = glm::min(glm::ivec2(local / Village::CELL * (float)TILES), TILES - 1);
@@ -253,7 +220,8 @@ void Trees::upload(Entry& entry){
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
-void Trees::drawShadows(Shader& shader, glm::vec3 viewDirection, glm::vec3 lightDirection){
+void Trees::drawShadows(Shader& shader, glm::vec3 viewDirection, glm::vec3 lightDirection, bool changed,
+                        const std::function<void(const glm::mat4&)>& drawOthers){
     if (!models.isReady()){
         models.create();
         createShadowMap();
@@ -266,15 +234,15 @@ void Trees::drawShadows(Shader& shader, glm::vec3 viewDirection, glm::vec3 light
         glBindVertexArray(0);
         shader.use();
     }
-    bool changed = false;
     for (auto& [cell, entry] : entries){
         if (entry.VAO || entry.forest.trees.empty()) continue;
         upload(entry);
         const glm::vec2 middle = (glm::vec2(cell.first, cell.second) + 0.5f) * Village::CELL;
-        changed = glm::distance(middle, glm::vec2(shadowCenter.x, shadowCenter.z)) < SHADOW_RADIUS + Village::CELL * 0.75f;
+        changed |= glm::distance(middle, glm::vec2(shadowCenter.x, shadowCenter.z)) < SHADOW_RADIUS + Village::CELL * 0.75f;
         break; // one per frame is enough
     }
-    if (!enabled) return;
+    changed |= enabled != wasEnabled;
+    wasEnabled = enabled;
 
     // most of it lies in front of the camera
     const glm::vec2 ahead(viewDirection.x, viewDirection.z);
@@ -309,7 +277,7 @@ void Trees::drawShadows(Shader& shader, glm::vec3 viewDirection, glm::vec3 light
     shader.setBool("fromSun", true);
     models.bind(shader);
     for (auto& [cell, entry] : entries){
-        if (!entry.VAO) continue;
+        if (!entry.VAO || !enabled) continue;
         glBindVertexArray(entry.VAO);
         for (const Forest::Tile& tile : entry.forest.tiles)
             for (int kind = 0; kind < Forest::KINDS; ++kind)
@@ -319,6 +287,7 @@ void Trees::drawShadows(Shader& shader, glm::vec3 viewDirection, glm::vec3 light
                 }
     }
     glBindVertexArray(0);
+    drawOthers(shadowMatrix);
     glDisable(GL_POLYGON_OFFSET_FILL);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
@@ -330,7 +299,7 @@ void Trees::bind(Shader& shader, bool reflected) const{
     glActiveTexture(GL_TEXTURE0);
     shader.setInt("treeShadows", SHADOW_UNIT);
     shader.setMatrix("treeShadowMat", shadowMatrix);
-    shader.setVec4("treeShadowArea", glm::vec4(shadowCenter, enabled && !reflected ? SHADOW_RADIUS : 0.0f));
+    shader.setVec4("treeShadowArea", glm::vec4(shadowCenter, !reflected ? SHADOW_RADIUS : 0.0f));
 }
 
 void Trees::draw(Shader& shader, const glm::mat4& viewProj, bool reflected){

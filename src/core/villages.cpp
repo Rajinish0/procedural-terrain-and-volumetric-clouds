@@ -23,24 +23,42 @@ namespace {
                          Village::height({p.x, p.y + r}, 6) - Village::height({p.x, p.y - r}, 6)) / (2.0f * r);
     }
 
-    // see bakeHorizons in endless_terrain.cpp
-    void measureHorizons(Building& b){
-        const glm::vec2 p(b.position.x, b.position.z);
-        const float h = b.position.y + b.size.y * 0.6f;
-        for (int k = 0; k < SunPath::HORIZONS; ++k){
-            const glm::vec2 dir = SunPath::compassDirection(glm::pi<float>() * k / (SunPath::HORIZONS - 1));
-            float slope = 0.0f;
-            for (float t = 6.0f; t < 260.0f; t *= 1.3f)
-                slope = std::max(slope, (Village::height(p + dir * t, 4) - h) / t);
-            b.horizons[k / 4][k % 4] = (glm::u8)(std::atan(slope) / glm::half_pi<float>() * 255.0f + 0.5f);
-        }
-        b.horizons[2][3] = 255;
-    }
 }
 
 float Village::height(glm::vec2 world, int octaves){
     static const Perlin2d perlin(256, 8);
     return perlin.terrainHeight(world.x / 200.0f, world.y / 200.0f, octaves) * REngine::MAX_TERRAIN_HEIGHT;
+}
+
+void Village::measureHorizons(glm::vec3 from, glm::u8vec4 (&horizons)[3], float step, float growth){
+    for (int k = 0; k < SunPath::HORIZONS; ++k){
+        const glm::vec2 dir = SunPath::compassDirection(glm::pi<float>() * k / (SunPath::HORIZONS - 1));
+        float slope = 0.0f;
+        for (float t = step; t < 260.0f; t *= growth)
+            slope = std::max(slope, (height(glm::vec2(from.x, from.z) + dir * t, 4) - from.y) / t);
+        horizons[k / 4][k % 4] = (glm::u8)(std::atan(slope) / glm::half_pi<float>() * 255.0f + 0.5f);
+    }
+    horizons[2][3] = 255;
+}
+
+float Village::toHouse(glm::vec2 p) const{
+    float closest = 1e9f;
+    if (!exists) return closest;
+    for (int type : {HOUSE, TOWER, LIGHTHOUSE, PIER}){
+        for (const Building& b : buildings[type]){
+            const float r = 0.5f * (type == PIER ? b.size.x : std::max(b.size.x, b.size.z));
+            closest = std::min(closest, glm::distance(p, glm::vec2(b.position.x, b.position.z)) - r - (type == LIGHTHOUSE ? 8.0f : 0.0f));
+        }
+    }
+    return closest;
+}
+
+bool Village::isPath(glm::vec2 p) const{
+    if (!exists) return false;
+    const glm::vec2 uv = (p - glm::vec2(center.x, center.z)) / (2.0f * EXTENT) + 0.5f;
+    if (uv.x < 0.0f || uv.y < 0.0f || uv.x >= 1.0f || uv.y >= 1.0f) return false;
+    const glm::ivec2 texel(uv * (float)GROUND_SIZE);
+    return ground[texel.y * GROUND_SIZE + texel.x].b > 25;
 }
 
 Village Village::generate(glm::ivec2 cell, float water){
@@ -225,7 +243,7 @@ Village Village::generate(glm::ivec2 cell, float water){
 
     for (auto& list : v.buildings)
         for (Building& b : list)
-            measureHorizons(b);
+            measureHorizons(b.position + Y_AXIS * b.size.y * 0.6f, b.horizons, 6.0f, 1.3f);
 
     // --- the ground
     std::vector<glm::vec4> ground(GROUND_SIZE * GROUND_SIZE, glm::vec4(0.0f));

@@ -236,7 +236,7 @@ bool boxInFrustum(const glm::mat4& viewProj, glm::vec3 lo, glm::vec3 hi){
 	return true;
 }
 
-void EndlessTerrain::draw(Shader& shader, int lodBias){
+void EndlessTerrain::draw(Shader& closeShader, Shader& farShader, int lodBias){
 
 	int x = std::floor(player.position.x / scale + 0.5f);
 	int y = std::floor(player.position.z / scale + 0.5f);
@@ -246,10 +246,13 @@ void EndlessTerrain::draw(Shader& shader, int lodBias){
 	int uploads = 0;
 	complete = true;
 
-	shader.use();
-	shader.setInt("heightMap", 1);
-	shader.setInt("lightMap", 2);
-	shader.setInt("normalMap", 9);
+	for (Shader* s : {&farShader, &closeShader}){
+		s->use();
+		s->setInt("heightMap", 1);
+		s->setInt("lightMap", 2);
+		s->setInt("normalMap", 9);
+	}
+	Shader* used = &closeShader;
 
 	for (glm::ivec2 offset : offsets){
 		int ni = y + offset.y,
@@ -275,17 +278,36 @@ void EndlessTerrain::draw(Shader& shader, int lodBias){
 									center + glm::vec3( scale/2,  REngine::MAX_TERRAIN_HEIGHT,  scale/2)))
 			continue;
 
+		// they are sorted by distance, so this changes only once
+		const float dist = glm::length(glm::vec2(offset));
+		Shader& shader = dist < DETAIL_DISTANCE ? closeShader : farShader;
+		if (&shader != used) shader.use();
+		used = &shader;
+
 		glm::mat4 model = glm::translate(glm::mat4(1.0f), center);
 		model = glm::scale(model, glm::vec3(scale/float(chunkSize), 1.0f, scale/float(chunkSize)));
 		shader.setMatrix("model", model);
 		chunk->bind();
 
-		float dist = glm::length(glm::vec2(offset));
-		int lod = (dist < 1.5f ? 0 : dist < 3.0f ? 1 : dist < 6.0f ? 2 : 3) + lodBias;
+		const glm::vec2 here(player.position.x, player.position.z), middle(center.x, center.z);
+		const float away = glm::distance(here, glm::clamp(here, middle - scale/2, middle + scale/2));
+		int lod = lodBias;
+		for (float d : LOD_DISTANCES) lod += away > d;
 		LODMeshes[std::min(lod, (int)LODMeshes.size() - 1)].draw(shader);
 	}
 }
 
+
+bool EndlessTerrain::bindChunk(Shader& shader, glm::ivec2 chunk){
+	auto it = history.find({chunk.y, chunk.x});
+	if (it == history.end() || !it->second->val->ready()) return false;
+	it->second->val->bind();
+	shader.setInt("heightMap", 1);
+	shader.setInt("lightMap", 2);
+	shader.setInt("normalMap", 9);
+	shader.setVec2("chunkCenter", glm::vec2(chunk) * scale);
+	return true;
+}
 
 const E_T_TYPES::PAIR_HEIGHT_LRU_CACHE &
 EndlessTerrain::getHistory()

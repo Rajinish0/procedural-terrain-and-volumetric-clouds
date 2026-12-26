@@ -105,8 +105,7 @@ glm::mat4 AirplaneModel::matrix(glm::vec3 position, glm::quat orientation){
     glm::mat4 rot = glm::toMat4(orientation);
     glm::mat4 trans = glm::translate(glm::mat4(1.0f), position);
     glm::mat4 localRot = glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-    glm::mat4 localScale = glm::scale(glm::mat4(1.0f), glm::vec3(0.5f));
-    return trans * rot * localRot * localScale;
+    return trans * rot * localRot; // the model is in meters, its wings are 10 m wide
 }
 
 void AirplaneModel::addLights(Lighting& lighting, glm::vec3 position, glm::quat orientation, bool landingLight){

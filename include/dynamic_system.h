@@ -10,8 +10,11 @@
 #include "deliveries.h"
 #include "endless_terrain.h"
 #include "framebuffer.h"
+#include "grass.h"
+#include "ground.h"
 #include "lighting.h"
 #include "rain.h"
+#include "rocks.h"
 #include "sea_life.h"
 #include "shader.h"
 #include "traffic.h"
@@ -54,6 +57,8 @@ public:
     EndlessTerrain terrain;
     Villages villages;
     Trees trees;
+    Rocks rocks;
+    Grass grass;
     Birds birds;
     Boat boat;
     Traffic traffic;
@@ -75,11 +80,16 @@ private:
            villageShadowShader{"shaders/village_v.glsl", "shaders/depth_f.glsl"},
            treeShader{"shaders/tree_v.glsl", "shaders/tree_f.glsl"},
            treeShadowShader{"shaders/tree_v.glsl", "shaders/tree_depth_f.glsl"},
+           rockShader{"shaders/rock_v.glsl", "shaders/rock_f.glsl"},
+           rockShadowShader{"shaders/rock_v.glsl", "shaders/depth_f.glsl"},
+           farTerrainShader{"shaders/e_v.glsl", "shaders/e_far_f.glsl"},
+           grassShader{"shaders/grass_v.glsl", "shaders/grass_f.glsl"},
            boatShader{"shaders/boat_v.glsl", "shaders/boat_f.glsl"},
            animalShader{"shaders/animal_v.glsl", "shaders/animal_f.glsl"},
            sprayShader{"shaders/spray_v.glsl", "shaders/spray_f.glsl"};
 
     GLuint noiseTexture;
+    Ground ground;
     WaterSurface water;
     VehicleShadow shadow;
     Rain rain;
@@ -114,6 +124,8 @@ private:
     void drawTerrain(bool reflected);
     void drawVillages(bool reflected);
     void drawTrees(bool reflected);
+    void drawRocks(bool reflected);
+    void drawGrass();
     void drawBoat(bool reflected);
     void drawCrates(bool reflected);
     void drawTraffic(bool reflected);

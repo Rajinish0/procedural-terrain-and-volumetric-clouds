@@ -4,7 +4,7 @@
 
 DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShader, Shader& airplaneShader,
     Shader& waterShader, Airplane& airplane, float maxHeight, float waterHeight)
-        :waterHeight(waterHeight), terrain(camera), villages(waterHeight), trees(waterHeight), birds(waterHeight), boat(waterHeight),
+        :waterHeight(waterHeight), terrain(camera), villages(waterHeight), trees(waterHeight), rocks(waterHeight), grass(waterHeight), birds(waterHeight), boat(waterHeight),
         traffic(waterHeight, [waterHeight](glm::vec2 p){ return waterHeight - Village::height(p, 6); }),
         seaLife(waterHeight, [waterHeight](glm::vec2 p){ return waterHeight - Village::height(p, 5); }),
         camera(camera), airplane(airplane), shader(shader), normalShader(normalShader), airplaneShader(airplaneShader), waterShader(waterShader),
@@ -13,10 +13,14 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
             airplane.floats.water.height = waterHeight;
             airplane.floats.water.depth = [waterHeight](glm::vec2 p){ return waterHeight - Village::height(p); };
 
-            shader.use();
-            shader.setFloat("maxHeight", maxHeight);
-            shader.setFloat("waterHeight", waterHeight);
-            shader.setInt("noiseMap", 3);
+            ground.create();
+
+            for (Shader* s : {&shader, &farTerrainShader, &grassShader, &rockShader}){
+                s->use();
+                s->setFloat("maxHeight", maxHeight);
+                s->setFloat("waterHeight", waterHeight);
+                s->setInt("noiseMap", 3);
+            }
 
             normalShader.use();
             normalShader.setFloat("maxHeight", maxHeight);
@@ -52,8 +56,8 @@ void DynamicSystem::steerBoat(){
     if (airplane.isFloating()){
         const glm::vec3 p = airplane.getPos(), nose = airplane.getDirection(), right = glm::cross(nose, Y_AXIS);
         auto flat = [&p](glm::vec3 d){ return glm::vec2(p.x + d.x, p.z + d.z); };
-        boat.obstacles.push_back({flat(nose * 1.2f), flat(nose * -1.0f), 0.8f});
-        boat.obstacles.push_back({flat(nose * 0.5f + right * 2.3f), flat(nose * 0.5f - right * 2.3f), 0.3f});
+        boat.obstacles.push_back({flat(nose * 2.4f), flat(nose * -2.0f), 1.6f});
+        boat.obstacles.push_back({flat(nose * 1.0f + right * 4.6f), flat(nose * 1.0f - right * 4.6f), 0.6f});
     }
     if (window) boat.readKeys(window);
 }
@@ -64,7 +68,7 @@ void DynamicSystem::moveAirplane(float dt){
     sea.time = waveTime;
     sea.waves = getWaves();
     sea.obstacles.clear();
-    if (airplane.getPos().y < waterHeight + 4.0f){
+    if (airplane.getPos().y < waterHeight + 6.0f){
         villages.findObstacles(p, sea.obstacles);
         traffic.addObstacles(p, sea.obstacles);
         if (boat.isPlaced()){
@@ -86,7 +90,7 @@ void DynamicSystem::updateWake(float dt){
         const float speed = glm::length(glm::vec2(v.x, v.z));
         // the faster it is, the higher it lies in the water
         water.wake.update(dt, {airplane.getPos().x, airplane.getPos().z}, glm::normalize(glm::vec2(nose.x, nose.z) + 1e-5f), speed, 0.0f,
-                          {1.25f, 0.27f, airplane.floats.getSkim() * glm::mix(0.35f, 0.13f, glm::smoothstep(3.0f, 11.0f, speed)), 0.5f, 0.25f});
+                          {2.50f, 0.42f, airplane.floats.getSkim() * glm::mix(0.35f, 0.13f, glm::smoothstep(3.0f, 11.0f, speed)), 1.0f, 0.3f});
     }
     else water.wake.stop();
 }
@@ -138,7 +142,7 @@ bool DynamicSystem::setSailing(bool sail){
 // ------------------------------------------------------------------------- drawing
 
 void DynamicSystem::setLighting(const Lighting& lighting){
-    for (Shader* s : {&shader, &airplaneShader, &waterShader, &birdShader, &villageShader, &villageShadowShader, &treeShader, &treeShadowShader, &boatShader, &animalShader, &sprayShader}){
+    for (Shader* s : {&shader, &farTerrainShader, &airplaneShader, &waterShader, &birdShader, &villageShader, &villageShadowShader, &treeShader, &treeShadowShader, &rockShader, &grassShader, &boatShader, &animalShader, &sprayShader}){
         s->use();
         lighting.apply(*s);
     }
@@ -151,7 +155,7 @@ void DynamicSystem::setLighting(const Lighting& lighting){
     // the 12th channel of the light map is something else
     float weights[SunPath::HORIZONS];
     lighting.horizonWeights(weights);
-    for (Shader* s : {&shader, &villageShader, &treeShader}){
+    for (Shader* s : {&shader, &farTerrainShader, &villageShader, &treeShader, &rockShader, &grassShader}){
         s->use();
         for (int i = 0; i < 3; ++i)
             s->setVec4("horizonWeights[" + std::to_string(i) + "]",
@@ -198,10 +202,13 @@ void DynamicSystem::drawShadow(){
 }
 
 void DynamicSystem::drawTerrain(bool reflected){
-    setViewAndShadows(shader, reflected);
+    for (Shader* s : {&shader, &farTerrainShader}){
+        setViewAndShadows(*s, reflected);
+        ground.bind(*s);
+    }
     glActiveTexture(GL_TEXTURE3);
     glBindTexture(GL_TEXTURE_2D, noiseTexture);
-    terrain.draw(shader, reflected ? 1 : 0);
+    terrain.draw(reflected ? farTerrainShader : shader, farTerrainShader, reflected ? 1 : 0);
 }
 
 void DynamicSystem::drawVillages(bool reflected){
@@ -213,6 +220,17 @@ void DynamicSystem::drawTrees(bool reflected){
     setViewAndShadows(treeShader, reflected);
     treeShader.setInt("noiseMap", 3);
     trees.draw(treeShader, camera.getProj() * camera.getView(), reflected);
+}
+
+void DynamicSystem::drawRocks(bool reflected){
+    setViewAndShadows(rockShader, reflected);
+    ground.bind(rockShader);
+    rocks.draw(camera.getProj() * camera.getView(), reflected);
+}
+
+void DynamicSystem::drawGrass(){
+    setViewAndShadows(grassShader, false);
+    grass.draw(grassShader, terrain, camera, camera.getProj() * camera.getView());
 }
 
 void DynamicSystem::drawBoat(bool reflected){
@@ -275,13 +293,21 @@ void DynamicSystem::draw(FrameBuffer& fbo){
     villageShadowShader.use();
     villages.drawShadows(villageShadowShader, sunDirection);
     trees.update(camera.position, villages);
+    const bool newRocks = rocks.update(camera.position, villages);
     treeShadowShader.use();
-    trees.drawShadows(treeShadowShader, camera.direction, sunDirection);
+    trees.drawShadows(treeShadowShader, camera.direction, sunDirection, newRocks, [this](const glm::mat4& viewProj){
+        rockShadowShader.use();
+        rockShadowShader.setMatrix("view", glm::mat4(1.0f));
+        rockShadowShader.setMatrix("proj", viewProj);
+        rocks.drawShadows(viewProj);
+    });
 
     auto drawWorld = [this](bool reflected){
         drawTerrain(reflected);
         drawVillages(reflected);
         drawTrees(reflected);
+        drawRocks(reflected);
+        if (!reflected) drawGrass();
         drawBoat(reflected);
         drawCrates(reflected);
         drawTraffic(reflected);
@@ -332,6 +358,8 @@ void DynamicSystem::addConfigParamsToImgui()
     ImGui::Checkbox("Whales and Dolphins", &seaLife.enabled);
     ImGui::Checkbox("Villages", &villages.enabled);
     ImGui::Checkbox("Trees", &trees.enabled);
+    ImGui::Checkbox("Rocks", &rocks.enabled);
+    ImGui::Checkbox("Grass and Flowers", &grass.enabled);
     ImGui::Checkbox("Draw Normals", &drawNormals);
     ImGui::Checkbox("Line Mode", &lineMode);
 }

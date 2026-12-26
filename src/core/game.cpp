@@ -275,7 +275,7 @@ namespace game {
 		const glm::ivec2 scene = glm::max(glm::ivec2(glm::vec2(windowSize) * resolution + 0.5f), glm::ivec2(16));
 		fbo.resize(scene.x, scene.y);
 		params->terrainSystem.draw(fbo);
-		params->cloudSystem.setVehicleShadow(params->terrainSystem.getShadow(), sailing ? 4.5f : 2.8f, sailing);
+		params->cloudSystem.setVehicleShadow(params->terrainSystem.getShadow(), sailing ? 4.5f : 5.5f, sailing);
 		params->cloudSystem.update(fbo);
 
 		// the scene can have fewer pixels than the window
