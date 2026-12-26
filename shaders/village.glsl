@@ -6,11 +6,24 @@ uniform sampler2DArrayShadow villageShadows; // the houses seen from the sun or 
 uniform mat4 villageShadowMat[2];
 uniform float villageShadowFade[2];
 
+// the trees around the camera, see Trees::bind
+uniform sampler2DShadow treeShadows;
+uniform mat4 treeShadowMat;
+uniform vec4 treeShadowArea; // center and radius
+
 const vec3 LAMP_COLOR = vec3(1.0, 0.56, 0.22);
 
 // 0: not lit .. 1: lit
+float treeShadow(vec3 p){
+    float away = distance(p.xz, treeShadowArea.xz);
+    if (away >= treeShadowArea.w) return 1.0;
+    vec3 q = (treeShadowMat * vec4(p, 1.0)).xyz * 0.5 + 0.5;
+    if (any(lessThan(q, vec3(0.002))) || any(greaterThan(q, vec3(0.998)))) return 1.0;
+    return mix(texture(treeShadows, vec3(q.xy, q.z)), 1.0, smoothstep(0.75, 1.0, away / treeShadowArea.w));
+}
+
 float villageShadow(vec3 p){
-    float lit = 1.0;
+    float lit = treeShadow(p);
     for (int i = 0; i < 2; ++i){
         if (villageShadowFade[i] <= 0.0) continue;
         vec3 q = (villageShadowMat[i] * vec4(p, 1.0)).xyz * 0.5 + 0.5;

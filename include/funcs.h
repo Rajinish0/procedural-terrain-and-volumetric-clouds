@@ -91,6 +91,7 @@ namespace funcs {
 	GLuint loadGeneric3dTexture(std::string fname);
 	GLuint loadGeneric2dTexture(std::string fname);
 	// tileable surface detail: two fbm layers in rg, the slope of the first one in ba
+	std::vector<glm::u8vec4> genNoise(int size = 256); // the content of that texture
 	GLuint genNoiseTexture(int size = 256);
 	glm::vec2 genRandomCoords2d(float min = -5000.0f, 
 						 	  	float max =  5000.0f);

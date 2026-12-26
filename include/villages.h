@@ -81,6 +81,9 @@ public:
     // the center of a random village that is between two distances away, false if there is none yet
     bool findTarget(glm::vec2 from, float closest, float furthest, unsigned int random, glm::vec3& target) const;
 
+    // nullptr while it is still being generated
+    const Village* find(glm::ivec2 cell) const;
+
     bool busy() const { return !pending.empty(); }
 
     bool enabled = true;

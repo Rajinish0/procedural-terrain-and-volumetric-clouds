@@ -11,6 +11,7 @@
 #include "lighting.h"
 #include "birds.h"
 #include "villages.h"
+#include "trees.h"
 
 class DynamicSystem{
 public:
@@ -36,6 +37,7 @@ private:
     void drawAirplaneShadow();
     void drawBirds(bool reflected);
     void drawVillages(bool reflected);
+    void drawTrees(bool reflected);
 
 public:
     Camera& camera;
@@ -63,6 +65,9 @@ public:
     Shader villageShader{"shaders/village_v.glsl", "shaders/village_f.glsl"},
            villageShadowShader{"shaders/village_v.glsl", "shaders/depth_f.glsl"};
     Villages villages;
+    Shader treeShader{"shaders/tree_v.glsl", "shaders/tree_f.glsl"},
+           treeShadowShader{"shaders/tree_v.glsl", "shaders/depth_f.glsl"};
+    Trees trees;
     bool drawNormals = false;
     bool lineMode = false;
 };

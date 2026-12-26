@@ -356,6 +356,11 @@ bool Villages::findTarget(glm::vec2 from, float closest, float furthest, unsigne
     return true;
 }
 
+const Village* Villages::find(glm::ivec2 cell) const{
+    const auto it = entries.find({cell.x, cell.y});
+    return it == entries.end() ? nullptr : &it->second.village;
+}
+
 void Villages::addLights(Lighting& lighting) const{
     if (!enabled) return;
     int count = 0;

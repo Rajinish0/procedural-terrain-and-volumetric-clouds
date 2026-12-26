@@ -627,7 +627,7 @@ namespace funcs{
 
 	}
 
-	GLuint genNoiseTexture(int size){
+	std::vector<glm::u8vec4> genNoise(int size){
 		auto hash = [](int x, int y, int seed) {
 			uint32_t h = x * 374761393u + y * 668265263u + seed * 2147483647u;
 			h = (h ^ (h >> 13)) * 1274126177u;
@@ -672,7 +672,11 @@ namespace funcs{
 				data[flatten(i, j, size)] = glm::u8vec4(glm::clamp(texel, 0.0f, 1.0f) * 255.0f);
 			}
 		}
+		return data;
+	}
 
+	GLuint genNoiseTexture(int size){
+		const std::vector<glm::u8vec4> data = genNoise(size);
 		GLuint id;
 		glGenTextures(1, &id);
 		glBindTexture(GL_TEXTURE_2D, id);
