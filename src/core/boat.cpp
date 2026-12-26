@@ -162,7 +162,7 @@ void Boat::moveCamera(Camera& camera, GLFWwindow* window, float dt){
 }
 
 void Boat::addLights(Lighting& lighting) const{
-    const float on = glm::smoothstep(0.35f, 0.75f, lighting.night);
+    const float on = glm::smoothstep(0.35f, 0.75f, std::max(lighting.night, lighting.storm));
     const glm::mat4 model = getMatrix();
     auto at = [&model](glm::vec3 p){ return glm::vec3(model * glm::vec4(p, 1.0f)); };
 

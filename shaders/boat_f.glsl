@@ -89,6 +89,8 @@ void main(){
         gloss = 0.0;
     }
 
+    if (material == DECK || material == WOOD) albedo *= 1.0 - 0.42 * wet;
+
     // --- light
     vec3 l = transpose(mat3(model)) * sunDirection;
     float facing = dot(N, sunDirection);
@@ -115,6 +117,7 @@ void main(){
     float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
     vec3 R = reflect(-V, N);
     col += gloss * fresnel * skyColor(vec3(R.x, abs(R.y), R.z)) * open;
+    if (material != FLAG && material != GLASS) col += wetShine(N, V) * open * 0.9;
     col += gloss * sunColor * sun * pow(max(dot(R, sunDirection), 0.0), 120.0) * 1.2;
 
     if (haze) col = mix(reflectedFog(col, world, camPos), hazeColor(-V), hazeAmount(dist, 900.0));

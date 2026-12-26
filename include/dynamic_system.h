@@ -25,6 +25,8 @@ public:
 
     void update(float dt);
     void draw(FrameBuffer& fbo);
+    // on top of the finished picture. depthTexture belongs to the scene, fade 0 is black
+    void drawRain(GLuint depthTexture, float fade);
     void addConfigParamsToImgui();
 
     void setLighting(const Lighting& lighting);
@@ -91,6 +93,14 @@ public:
     bool sailing = false;
     std::vector<glm::mat4> crates; // packages of the boat, see Deliveries::place
     float waveStrength = 1.0f;
+    bool waiting = false;     // nobody has started yet, the airplane stays where it is
+    float storm = 0.0f, rain = 0.0f;
+    Shader rainShader{"shaders/rain_v.glsl", "shaders/rain_f.glsl"}, splashShader{"shaders/splash_v.glsl", "shaders/rain_f.glsl"};
+    glm::vec3 rainVelocity = {0.0f, -5.5f, 0.0f}, rainFallen = glm::vec3(0.0f); // see rain_v.glsl
+    float frameTime = 1.0f / 60.0f;
+    GLuint rainVAO = 0;
+    glm::vec3 cameraVelocity = glm::vec3(0.0f), lastCamera = glm::vec3(0.0f);
+    float getWaves() const; // they are higher in a storm
     float waveTime = 0.0f; // see Lighting::time
     GLFWwindow* window = nullptr;
     GLuint waterVAO = 0, waterBuffers[2] = {};

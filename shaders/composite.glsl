@@ -33,6 +33,10 @@ uniform float beaconStrength[3];
 uniform vec3 targetPos;         // see Lighting::targetPos
 uniform float targetStrength;
 
+uniform vec4 boltA[28];         // parts of a lightning, w is the brightness
+uniform vec4 boltB[28];
+uniform int boltParts;
+
 const float NO_HIT = 10000.0;
 
 /*
@@ -236,6 +240,35 @@ vec3 flare(vec3 dir, float dist){
     return flareColor * (4.0 * exp(-d * d) + 0.35 / (1.0 + d * d * 0.35) * smoothstep(40.0, 0.0, d));
 }
 
+vec3 bolt(vec3 dir, float dist){
+    float sum = 0.0;
+    for (int i = 0; i < boltParts; ++i){
+        vec3 a = boltA[i].xyz - camPos, u = boltB[i].xyz - boltA[i].xyz;
+        float ud = dot(u, dir), ad = dot(a, dir);
+        float s = saturate((ud * ad - dot(a, u)) / max(dot(u, u) - ud * ud, 1e-3)); // closest to the ray
+        vec3 q = a + u * s;
+        float t = dot(q, dir);
+        if (t <= 0.0 || t > dist + 2.0) continue;
+        float d = length(q - dir * t) / (0.12 + t * 0.0011), bright = mix(boltA[i].w, boltB[i].w, s);
+        sum = max(sum, bright * (14.0 * exp(-d * d / max(bright, 0.3)) + 0.55 / (1.0 + d * d * 0.02)));
+    }
+    return FLASH_COLOR * sum * min(flash * 1.3, 1.0);
+}
+
+// Further away the rain is a veil that moves in curtains, with fine lines in it
+float rainVeil(vec3 dir, float dist){
+    float t = time / 1000.0, veil = 0.0; // whole numbers, the time starts again after 1000 seconds
+    for (int i = 0; i < 2; ++i){
+        float d = i == 0 ? 55.0 : 150.0;
+        vec3 p = camPos + dir * d;
+        float n = textureLod(texture_clouds, vec3(p.x, p.y * 0.25, p.z) / 210.0 + vec3(-11.0, 45.0, 8.0) * t, 0.0).r;
+        veil += smoothstep(0.70, 0.92, n) * smoothstep(d * 0.5, d * 1.3, dist);
+    }
+    vec2 q = vec2(atan(dir.x, dir.z) / 6.2831853 * 26.0, dir.y * 1.1);
+    float lines = textureLod(texture_clouds, vec3(q.x, q.y + 420.0 * t, 0.37), 0.0).b - 0.5;
+    return rain * (0.17 * veil + 0.16 * lines * smoothstep(15.0, 60.0, dist) * (1.0 - abs(dir.y)));
+}
+
 vec3 toneMap(vec3 x){ // ACES fit by Krzysztof Narkowicz
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
@@ -266,14 +299,18 @@ void main(){
             vec3 v = p - flarePos;
             col *= 1.0 + flareColor * (0.10 + 1.5 * night) / (1.0 + dot(v, v) / 1100.0);
         }
+        if (flash > 0.0){
+            vec3 v = p - strikePos;
+            col *= 1.0 + FLASH_COLOR * flash * (1.1 + 5.0 * night) / (1.0 + dot(v, v) / 90000.0);
+        }
         col = mix(col, hazeColor(dir), hazeAmount(dist, far));
     }
     else {
         dist = NO_HIT;
         col = skyColor(dir);
-        col += sunDisc * 6.0 * smoothstep(0.99945, 0.99975, dot(dir, sunPosition)) * smoothstep(-0.05, -0.02, dir.y);
+        col += sunDisc * (1.0 - storm) * 6.0 * smoothstep(0.99945, 0.99975, dot(dir, sunPosition)) * smoothstep(-0.05, -0.02, dir.y);
         if (night > 0.0){
-            float visible = smoothstep(0.35, 1.0, night);
+            float visible = smoothstep(0.35, 1.0, night) * (1.0 - storm);
             vec4 m = moon(dir) * visible;
             col += stars(dir) * visible * (1.0 - m.a);
             col = mix(col, m.rgb, m.a);
@@ -289,9 +326,12 @@ void main(){
     col = col * saturate((clouds.a - 0.025) / 0.975) + clouds.rgb;
     if (!aboveClouds) col = col * mist.a + mist.rgb;
 
+    if (rain > 0.0) col = mix(col, hazeColor(dir) * 1.12, rainVeil(dir, dist));
+
     if (targetStrength > 0.0)
         col = mix(col, vec3(0.10, 0.45, 1.10) * (0.35 + 0.65 * (1.0 - night)), 0.6 * targetColumn(dir, dist));
-    if (night > 0.0)
+    if (boltParts > 0 && flash > 0.0) col += bolt(dir, dist) * (1.0 - 0.6 * hazeAmount(distance(strikePos, camPos), far));
+    if (night > 0.0 || storm > 0.0)
         col += airplaneLights(dir, dist, noise) + beacons(dir, dist);
 
     if (flareColor.g > 0.0) col += flare(dir, dist) * (1.0 - hazeAmount(distance(flarePos, camPos), far));

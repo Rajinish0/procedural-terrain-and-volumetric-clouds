@@ -6,6 +6,19 @@ The same place in the morning, at noon, at sunset and at night:
 
 ![The same view in the morning, at noon, at sunset and at night](docs/day-night.jpg)
 
+You start in a boat and carry packages from village to village, by day, in the morning mist, through thunderstorms and at night. A green flare goes up when they arrive:
+
+![The boat sailing into a village, at a pier in the morning mist, in a thunderstorm, and at night with a green flare above the village](docs/boat.jpg)
+
+| Key | |
+|---|---|
+| W, A, S, D | sail or fly |
+| B | change between the boat and the airplane |
+| Space | load and unload at a pier, or drop a package from the airplane |
+| R | start or stop the rain |
+| N | skip to the night or to the next day |
+| L | searchlight |
+
 ## Build Instructions
 
 - install `vcpkg` (add it to your path too)

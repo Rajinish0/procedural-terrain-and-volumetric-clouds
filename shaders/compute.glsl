@@ -134,6 +134,10 @@ void main(){
         float h = cloudHeight(p);
         vec3 ambient = dimAtNight(mix(vec3(0.15, 0.20, 0.29), vec3(0.48, 0.59, 0.77), saturate(h * 1.3)));
         vec3 radiance = sunColor * 0.42 * direct + ambient * 0.75;
+        if (flash > 0.0){ // from the inside
+            vec3 v = p - strikePos;
+            radiance += FLASH_COLOR * flash * (1.6 * exp(-dot(v, v) / 9000.0) + 0.45 * exp(-length(v) / 190.0));
+        }
 
         float stepT = exp(-density * extinction() * dt);
         float weight = transmittance * (1.0 - stepT);

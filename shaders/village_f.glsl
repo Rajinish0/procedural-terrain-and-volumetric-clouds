@@ -123,6 +123,7 @@ void main(){
         emission = LAMP_COLOR * 3.0 * lampsOn();
     }
     albedo *= grime;
+    if (material == ROOF || material == WOOD || material == STONE) albedo *= 1.0 - 0.35 * wet;
 
     // --- light
     float sun = max(dot(N, sunDirection), 0.0);
@@ -134,6 +135,7 @@ void main(){
     light += LAMP_COLOR * lampsOn() * roofColor.a * 0.20 * exp(-max(local.y, 0.0) * 0.55); // from the ground
     vec3 col = albedo * light + emission;
 
+    if (material == ROOF || material == WOOD) col += wetShine(N, V) * 0.7;
     if (glass > 0.0){
         float fresnel = 0.05 + 0.95 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
         vec3 R = reflect(-V, N);

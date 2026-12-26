@@ -15,6 +15,7 @@
 #include "lighting.h"
 #include "deliveries.h"
 #include "route.h"
+#include "weather.h"
 #include <interfaces/audio_manager_interface.h>
 
 namespace game {
@@ -64,7 +65,11 @@ namespace game {
         // between the airplane and the boat. The picture goes dark for a moment
         void switchVehicle();
 
+        // begin in the boat at the nearest pier, as soon as there is one
+        void startSailing();
+
         DayCycle clock;
+        Weather weather;
 
         ~Game();
 
@@ -101,6 +106,10 @@ namespace game {
         enum Switching {NOT, LEAVING, ARRIVING} switching = NOT;
         float brightness = 1.0f, darkTime = 0.0f;
         void updateSwitching(float dt);
+        bool starting = false, rainKeyDown = false, rainPlaying = false;
+        float startTime = 0.0f;
+        void updateStart(float dt);
+        void updateWeather(float dt);
         Sprite arrowSprite;
         Sprite circleSprite;
         Sprite targetSprite;

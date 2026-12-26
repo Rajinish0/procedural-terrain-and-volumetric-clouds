@@ -89,6 +89,10 @@ struct Lighting{
     // northern lights, 0 = none
     float aurora = 0.0f;
 
+    // bad weather, see Weather. strikePos is where the lightning is, at the height of the clouds
+    float storm = 0.0f, rain = 0.0f, wet = 0.0f, flash = 0.0f;
+    glm::vec3 strikePos = glm::vec3(0.0f);
+
     // fog that lies on the water, 0 = none. fogBottom is the height of the water
     float fog = 0.0f, fogBottom = 0.0f;
 
@@ -160,6 +164,24 @@ struct Lighting{
         skyAmbient += glm::vec3(0.006f, 0.030f, 0.016f) * aurora;
     }
 
+    // under thick clouds everything is gray, and there are hardly any shadows. Call it last
+    void addStorm(float storm, float rain){
+        this->storm = storm;
+        this->rain = rain;
+        auto brightness = [](glm::vec3 c){ return glm::dot(c, glm::vec3(0.2126f, 0.7152f, 0.0722f)); };
+        const float horizon = brightness(skyHorizon), zenith = brightness(skyZenith);
+        skyAmbient = glm::mix(skyAmbient, glm::vec3(0.88f, 0.98f, 1.06f) * brightness(skyAmbient) * 0.66f, storm);
+        skyHorizon = glm::mix(skyHorizon, glm::vec3(0.86f, 0.98f, 1.06f) * horizon * 0.46f, storm);
+        skyZenith  = glm::mix(skyZenith,  glm::vec3(0.86f, 0.98f, 1.06f) * glm::mix(zenith, horizon, 0.3f) * 0.42f, storm);
+        const float left = 1.0f - 0.95f * storm;
+        sunGlow  *= left;
+        moonGlow *= left;
+        twilight *= left;
+        aurora   *= 1.0f - storm;
+        sunColor *= 1.0f - 0.88f * storm;
+        strength *= 1.0f - 0.85f * storm;
+    }
+
     // how foggy it is at that time: it builds up at night, is thickest after sunrise and thin from noon on
     static float mist(float phase){
         const float morning = glm::radians(12.0f);
@@ -188,6 +210,11 @@ struct Lighting{
         shader.setVec3("beamDir", beamDir);
         shader.setFloat("beamStrength", beamStrength);
         shader.setFloat("fog", fog);
+        shader.setFloat("storm", storm);
+        shader.setFloat("rain", rain);
+        shader.setFloat("wet", wet);
+        shader.setFloat("flash", flash);
+        shader.setVec3("strikePos", strikePos);
         shader.setVec3("flarePos", flarePos);
         shader.setVec3("flareColor", flareColor);
         shader.setFloat("auroraStrength", aurora);

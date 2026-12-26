@@ -11,6 +11,7 @@
 #include "engine_consts.h"
 #include "framebuffer.h"
 #include "lighting.h"
+#include "weather.h"
 
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
@@ -46,12 +47,17 @@ public:
     // size is half the width of the area, start how far behind the middle the shadow begins
     void setAirplaneShadow(GLuint texture, const glm::mat4& matrix, float size, float start, bool onWater);
 
+    // see Weather::getBolt
+    void setBolt(const std::vector<Weather::Segment>& bolt);
+    float getCloudBottom() const { return cloudHeight - boundingRectDims.y / 2.0f; }
+
     void addConfigParamsToImgui();
 
 private:
     unsigned int compT, cloudT, cloudDistT, fogT;
     float planeShadowSize = REngine::PLANE_SHADOW_SIZE, planeShadowStart = 2.8f;
     bool planeShadowOnWater = false;
+    float storm = 0.0f;
     ComputeShader compositeShader{"shaders/composite.glsl"};
     glm::vec3 boundingRectDims;
     Camera& camera;

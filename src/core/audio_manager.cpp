@@ -76,6 +76,15 @@ void AudioManager::play2D(const std::string &filename, bool loop){
     alSourcePlay(*source);
 }
 
+void AudioManager::playOnce(const std::string &filename, float volume, float pitch){
+    const size_t before = currentPlaying.size();
+    play2D(filename);
+    if (currentPlaying.size() == before) return; // it couldn't be loaded
+    ALuint source = *std::get<1>(currentPlaying.back());
+    alSourcef(source, AL_GAIN, volume);
+    alSourcef(source, AL_PITCH, pitch);
+}
+
 void AudioManager::setLoop(const std::string &filename, float volume, float pitch){
     auto it = loops.find(filename);
     if (it == loops.end()) return;

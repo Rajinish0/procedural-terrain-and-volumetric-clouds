@@ -30,6 +30,26 @@ vec2 ripple(vec2 uv){
     return texture(normalMap, uv).rg * 2.0 - 1.0;
 }
 
+// Every cell has a drop that falls somewhere in it and makes a ring
+vec2 rainRings(vec2 p){
+    vec2 sum = vec2(0.0);
+    for (int layer = 0; layer < 2; ++layer){
+        vec2 q = p / 0.62 + float(layer) * 17.37;
+        vec2 cell = floor(q);
+        vec3 r = fract(vec3(cell.xyx) * vec3(0.1031, 0.1030, 0.0973));
+        r += dot(r, r.yzx + 33.33);
+        r = fract((r.xxy + r.yzz) * r.zyx);
+        float t = time * 1.5 + r.z; // whole periods in 1000 seconds
+        float n = floor(t), age = t - n;
+        if (fract(r.x * 91.7 + n * 0.618) > 0.25 + 0.75 * rain) continue;
+        vec2 center = 0.32 + 0.36 * fract(r.xy + n * vec2(0.7549, 0.5698));
+        vec2 d = q - cell - center;
+        float len = length(d) + 1e-4, front = len - 0.32 * age;
+        sum += d / len * sin(front * 48.0) * exp(-front * front * 420.0) * (1.0 - age) * (1.0 - age);
+    }
+    return sum;
+}
+
 void main(){
     vec3 toCam = camPos - worldPos;
     float dist = length(toCam);
@@ -43,6 +63,10 @@ void main(){
                + ripple(p / 97.0 + moveFac * vec2(-1.0, 0.0)) * 0.40;
     float gust = texture(noiseMap, p / 420.0 + moveFac * vec2(1.0, 0.0)).r; // calm and windy areas
     slope *= mix(0.05, 0.17, gust) / (1.0 + dist * 0.0045);
+    if (rain > 0.0){
+        slope += ripple(p / 3.1 + moveFac * vec2(7.0, -9.0)) * 0.07 * rain / (1.0 + dist * 0.02);
+        if (dist < 48.0) slope += rainRings(p) * 0.55 * min(rain * 2.0, 1.0) * smoothstep(48.0, 14.0, dist);
+    }
     vec4 trail = wake(p);
     vec2 swell = waveSlope(p, dist) + trail.zw * 1.6;
     // the pictures of the surroundings are shifted less by long waves, otherwise they would be torn apart
@@ -95,6 +119,13 @@ void main(){
         vec3 toFlare = flarePos - worldPos;
         float f = max(dot(R, normalize(toFlare)), 0.0);
         col += flareColor * (pow(f, 500.0) * 5.0 + pow(f, 60.0) * 0.12) * (0.1 + 0.9 * fresnel);
+    }
+
+    // the lightning is a long bright line in the waves
+    if (flash > 0.0){
+        vec2 toStrike = normalize(strikePos.xz - p);
+        float f = max(dot(normalize(R.xz + 1e-5), toStrike), 0.0);
+        col += FLASH_COLOR * flash * (pow(f, 1500.0) * 0.9 + pow(f, 40.0) * 0.12) * smoothstep(1.0, 0.2, R.y) * (0.15 + 0.85 * fresnel);
     }
 
     // the landing light mostly bounces away from the camera

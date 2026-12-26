@@ -82,6 +82,8 @@ void main(){
     albedo = mix(albedo, gravel, max(traces.b, traces.g * 0.45) * 0.85 * smoothstep(-0.2, 0.4, altitude));
     light *= vec2(villageShadow(fragpos + N * 0.12), 1.0 - 0.60 * traces.g * traces.g);
 
+    albedo *= 1.0 - 0.30 * wet * (1.0 - snowy);
+
     // --- small bumps
     float bump = mix(0.35, 0.10, max(snowy, beach));
     vec2 flatSlope = (fine.ba - 0.5) + (medium.ba - 0.5) * 0.8;

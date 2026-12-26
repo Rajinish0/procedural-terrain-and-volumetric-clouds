@@ -47,9 +47,14 @@ namespace game {
 			pressed = glfwGetKey(window, GLFW_KEY_B) == GLFW_PRESS;
 			if (pressed && !boatKeyDown) switchVehicle();
 			boatKeyDown = pressed;
+			pressed = glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS;
+			if (pressed && !rainKeyDown) weather.toggle();
+			rainKeyDown = pressed;
 		}
 		clock.update(dt);
+		updateStart(dt);
 		updateSwitching(dt);
+		updateWeather(dt);
 
 		const glm::vec3 player = params->terrainSystem.getPlayerPos();
 		glm::vec2 p = {player.x, player.z};
@@ -64,6 +69,44 @@ namespace game {
 		updateRoute();
 
 		this->dropped = false;
+	}
+
+	void Game::startSailing(){
+		starting = true;
+		startTime = 0.0f;
+		brightness = 0.0f;
+		params->terrainSystem.waiting = true;
+	}
+
+	void Game::updateStart(float dt){
+		if (!starting) return;
+		DynamicSystem& world = params->terrainSystem;
+		startTime += dt;
+		// the villages around are built first. Without any pier it is the airplane
+		if (world.villages.busy() && startTime < 20.0f) return;
+		if (!world.setSailing(true) && startTime < 3.0f) return;
+		starting = world.waiting = false;
+		switching = ARRIVING;
+		darkTime = 0.0f;
+	}
+
+	void Game::updateWeather(float dt){
+		DynamicSystem& world = params->terrainSystem;
+		const glm::vec3 player = world.getPlayerPos(), view = params->camera.direction;
+		weather.update(dt, {player.x, player.z}, {view.x, view.z}, params->cloudSystem.getCloudBottom(),
+					   [&world](glm::vec2 p){ return std::max(Village::height(p, 6), world.waterHeight); });
+
+		IAudioManager* audio = params->audio.get();
+		Weather::Thunder thunder;
+		while (weather.hear(thunder))
+			if (audio) audio->playOnce(thunder.close ? "audio/thunder_close.wav" : "audio/thunder_far.wav", thunder.volume, thunder.pitch);
+		if (!audio) return;
+		if (!rainPlaying && weather.getRain() > 0.0f){
+			audio->play2D("audio/rain.wav", true);
+			rainPlaying = true;
+		}
+		// the engine of the airplane is much louder
+		if (rainPlaying) audio->setLoop("audio/rain.wav", weather.getRain() * (world.isSailing() ? 0.5f : 0.3f), 1.0f);
 	}
 
 	void Game::updateDeliveries(float dt){
@@ -134,7 +177,7 @@ namespace game {
 	}
 
 	void Game::switchVehicle(){
-		if (switching == NOT) switching = LEAVING;
+		if (switching == NOT && !starting) switching = LEAVING;
 	}
 
 	void Game::updateSwitching(float dt){
@@ -159,6 +202,7 @@ namespace game {
 			const float power = std::fabs(world.boat.getEngine());
 			params->airplane.setEngineSound(0.25f + 0.35f * power, 0.40f + 0.22f * power);
 		}
+		else if (starting) params->airplane.setEngineSound(0.0f, 0.4f);
 		else params->airplane.setEngineSound(1.0f, 1.0f);
 	}
 
@@ -179,11 +223,15 @@ namespace game {
 		lighting.fog = fog * Lighting::mist(clock.getPhase()) * (params->terrainSystem.isSailing() ? 0.55f : 1.0f);
 		lighting.fogBottom = params->terrainSystem.waterHeight;
 		const bool sailing = params->terrainSystem.isSailing();
+		lighting.addAurora(aurora);
+		lighting.addStorm(weather.getStorm(), weather.getRain());
+		lighting.wet = weather.getWetness();
+		lighting.flash = weather.getFlash();
+		lighting.strikePos = weather.getStrikePos();
 		if (sailing) params->terrainSystem.boat.addLights(lighting);
 		else params->airplane.addLights(lighting);
 		params->terrainSystem.villages.addLights(lighting);
 		addFlare(lighting);
-		lighting.addAurora(aurora);
 		if (hasTarget && showTarget){
 			const glm::vec3 p = params->terrainSystem.getPlayerPos();
 			const float nearby = sailing ? 14.0f : 70.0f;
@@ -193,6 +241,7 @@ namespace game {
 		}
 		params->terrainSystem.setLighting(lighting);
 		params->cloudSystem.setLighting(lighting);
+		if (lighting.flash > 0.0f) params->cloudSystem.setBolt(weather.getBolt());
 
 		params->terrainSystem.draw(fbo);
 
@@ -242,6 +291,7 @@ namespace game {
 		screenShader.use();
 		screenShader.setFloat("fade", glm::smoothstep(0.0f, 1.0f, brightness));
 		params->cloudSystem.draw(screenShader);
+		params->terrainSystem.drawRain(fbo.depthTextureId, glm::smoothstep(0.0f, 1.0f, brightness));
 
 		if (brightness < 1.0f) return; // switching between airplane and boat
 
@@ -335,6 +385,10 @@ namespace game {
 			clock.setHours(hours);
 		ImGui::Checkbox("Time Passes", &clock.running);
 		if (ImGui::Button(params->terrainSystem.isSailing() ? "Fly (B)" : "Sail (B)")) switchVehicle();
+		float rain = weather.wanted;
+		if (ImGui::SliderFloat("Rain (R)", &rain, 0.0f, 1.0f)) weather.set(rain);
+		ImGui::Checkbox("Weather Changes", &weather.changing);
+		ImGui::Checkbox("Lightning", &weather.lightning);
 		ImGui::SliderFloat("Fog", &fog, 0.0f, 3.0f);
 		ImGui::SliderFloat("Northern Lights", &aurora, 0.0f, 2.0f);
 		ImGui::Checkbox("Show Target Village", &showTarget);

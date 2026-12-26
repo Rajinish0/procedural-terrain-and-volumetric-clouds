@@ -25,6 +25,7 @@ public:
 
     bool isReady;
     void play2D(const std::string &filename, bool loop = false) override;
+    void playOnce(const std::string &filename, float volume, float pitch) override;
     void update() override;
     void setLoop(const std::string &filename, float volume, float pitch) override;
 

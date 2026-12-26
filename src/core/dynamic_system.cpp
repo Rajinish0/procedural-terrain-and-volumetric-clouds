@@ -11,6 +11,7 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
         {
             createShadowTarget();
             createWaterMesh();
+            glGenVertexArrays(1, &rainVAO);
             // alpha 0 marks "nothing but sky" for the water shader
             reflection.setClearColor(glm::vec4(0.0f));
 
@@ -45,23 +46,43 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
 
 void DynamicSystem::update(float dt){
         waveTime = std::fmod((float)glfwGetTime(), 1000.0f);
-        boat.waveStrength = waveStrength;
+        boat.waveStrength = getWaves();
         if (sailing){
             villages.findObstacles({boat.getPos().x, boat.getPos().z}, boat.obstacles);
             if (window) boat.readKeys(window);
         }
-        else airplane.update(dt);
+        else if (!waiting) airplane.update(dt);
         boat.update(dt, waveTime);
         if (sailing){
             const glm::vec3 bow = boat.getDirection();
             boat.moveCamera(camera, window, dt);
             wake.update(dt, {boat.getPos().x, boat.getPos().z}, {bow.x, bow.z}, boat.getSpeed(), boat.getEngine());
         }
-        birds.update(dt, getPlayerPos(), sunHeight);
+        birds.update(dt, getPlayerPos(), storm > 0.4f ? -1.0f : sunHeight); // they don't like rain
+        if (dt > 0.0f){
+            glm::vec3 v = (camera.position - lastCamera) / dt;
+            if (glm::length(v) > 90.0f) v = cameraVelocity; // it jumped to the other vehicle
+            cameraVelocity += (v - cameraVelocity) * (1.0f - std::exp(-8.0f * dt));
+        }
+        lastCamera = camera.position;
+
+        // rain with gusts, from the same side as the clouds and the waves
+        const float gust = 1.0f + 0.45f * std::sin(waveTime * 0.41f) + 0.30f * std::sin(waveTime * 0.97f + 1.0f);
+        rainVelocity = {1.1f * gust, -5.5f, -0.8f * gust}; // slower than real rain, that looks calmer
+        // the drops drift along with the boat, otherwise they would come towards you very fast
+        if (sailing) rainVelocity += 0.65f * glm::vec3(cameraVelocity.x, 0.0f, cameraVelocity.z);
+        rainFallen += rainVelocity * dt;
+        rainFallen.x = std::fmod(rainFallen.x, 60.0f); // both boxes in rain_v.glsl fit into that
+        rainFallen.z = std::fmod(rainFallen.z, 60.0f);
+        frameTime += (dt - frameTime) * 0.2f;
         moveFac += moveVel * dt;
         moveFac -= (int)moveFac;
 }
 
+
+float DynamicSystem::getWaves() const{
+    return std::max(waveStrength, std::min(waveStrength * (1.0f + 0.9f * storm), 3.0f));
+}
 
 bool DynamicSystem::setSailing(bool sail){
     if (sail && !sailing){
@@ -82,12 +103,14 @@ bool DynamicSystem::setSailing(bool sail){
 }
 
 void DynamicSystem::setLighting(const Lighting& lighting){
-    for (Shader* s : {&shader, &airplaneShader, &waterShader, &birdShader, &villageShader, &villageShadowShader, &treeShader, &treeShadowShader, &boatShader}){
+    for (Shader* s : {&shader, &airplaneShader, &waterShader, &birdShader, &villageShader, &villageShadowShader, &treeShader, &treeShadowShader, &boatShader, &rainShader, &splashShader}){
         s->use();
         lighting.apply(*s);
     }
     sunDirection = lighting.direction;
     waveTime = lighting.time;
+    storm = lighting.storm;
+    rain = lighting.rain;
     sunHeight = lighting.sunPosition.y;
 
     // the 12th channel of the light map is something else
@@ -311,7 +334,7 @@ void DynamicSystem::drawWaterPlane(){
     waterShader.use();
     waterShader.setMatrix("view", camera.getView());
     waterShader.setFloat("time", waveTime);
-    Waves::apply(waterShader, waveStrength);
+    Waves::apply(waterShader, getWaves());
     wake.bind(waterShader, 5);
     waterShader.setFloat("moveFac", moveFac);
     waterShader.setVec3("camPos", camera.position);
@@ -394,6 +417,42 @@ void DynamicSystem::draw(FrameBuffer& fbo){
     drawBirds(false);
 
     fbo.unBind();
+}
+
+void DynamicSystem::drawRain(GLuint depthTexture, float fade){
+    if (rain <= 0.0f || camera.position.y < waterHeight) return;
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, depthTexture);
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glBindVertexArray(rainVAO);
+
+    const int drops = (int)(24000 * rain), splashes = (int)(5000 * rain);
+    for (Shader* s : {&rainShader, &splashShader}){
+        s->use();
+        s->setMatrix("view", camera.getView());
+        s->setMatrix("proj", terrain.proj);
+        s->setVec3("camPos", camera.position);
+        s->setFloat("fade", fade);
+        s->setInt("depthTexture", 0);
+        s->setFloat("amount", s == &rainShader ? 0.90f : 0.34f);
+        s->setBool("splashes", s == &splashShader);
+        if (s == &rainShader){
+            s->setVec3("camVel", cameraVelocity);
+            s->setVec3("fall", rainVelocity);
+            s->setVec3("fallen", rainFallen);
+            s->setFloat("shutter", glm::clamp(frameTime, 0.016f, 0.045f));
+            glDrawArrays(GL_TRIANGLES, 0, 6 * drops);
+        }
+        else {
+            s->setMatrix("invViewProj", glm::inverse(terrain.proj * camera.getView()));
+            s->setInt("count", 7000);
+            glDrawArrays(GL_TRIANGLES, 0, 6 * splashes);
+        }
+    }
+    glBindVertexArray(0);
+    glEnable(GL_DEPTH_TEST);
 }
 
 void DynamicSystem::addConfigParamsToImgui()

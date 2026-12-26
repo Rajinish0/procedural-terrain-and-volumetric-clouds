@@ -54,7 +54,7 @@ void CloudSystem::setSharedUniforms(ComputeShader& shader){
     shader.setFloat("cloudTop", cloudHeight + boundingRectDims.y / 2.0f);
     shader.setFloat("noisePeriod", boundingRectDims.x);
     shader.setVec3("wind", glm::vec3(0.0f, 0.0f, (float)glfwGetTime()*REngine::WIND_SPEED));
-    shader.setFloat("densityThreshold", densityThreshold);
+    shader.setFloat("densityThreshold", densityThreshold - 0.42f * storm); // no gaps when it rains
     shader.setFloat("scale", scale);
     shader.setFloat("weatherScale", weatherScale);
     shader.setFloat("higherScale", higherScale);
@@ -62,7 +62,19 @@ void CloudSystem::setSharedUniforms(ComputeShader& shader){
     shader.setFloat("HG", hg);
 }
 
+void CloudSystem::setBolt(const std::vector<Weather::Segment>& bolt){
+    compositeShader.use();
+    const int count = std::min((int)bolt.size(), Weather::MAX_SEGMENTS);
+    compositeShader.setInt("boltParts", count);
+    for (int i = 0; i < count; ++i){
+        const std::string index = "[" + std::to_string(i) + "]";
+        compositeShader.setVec4("boltA" + index, bolt[i].a);
+        compositeShader.setVec4("boltB" + index, bolt[i].b);
+    }
+}
+
 void CloudSystem::setLighting(const Lighting& lighting){
+    storm = lighting.storm;
     for (ComputeShader* s : {&computeShader, &compositeShader}){
         s->use();
         lighting.apply(*s);

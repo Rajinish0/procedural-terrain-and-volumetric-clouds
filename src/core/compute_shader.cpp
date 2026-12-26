@@ -41,6 +41,10 @@ void ComputeShader::setVec3(const std::string& name, glm::vec3 value) const {
 	glUniform3f(getLoc(name), value.x, value.y, value.z);
 }
 
+void ComputeShader::setVec4(const std::string& name, glm::vec4 value) const {
+	glUniform4f(getLoc(name), value.x, value.y, value.z, value.w);
+}
+
 void ComputeShader::setVec2(const std::string& name, glm::vec2 value) const {
 	glUniform2f(getLoc(name), value.x, value.y);
 }

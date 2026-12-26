@@ -198,6 +198,7 @@ int main() {
 
 	gameParams->audio = audioMgr;
 	game::Game myGame(gameParams);
+	myGame.startSailing(); // B changes to the airplane
 
 	ImGui::CreateContext();
 	ImGuiIO& io = ImGui::GetIO(); (void)io;

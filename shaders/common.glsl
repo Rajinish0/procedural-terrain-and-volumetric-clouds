@@ -24,6 +24,14 @@ uniform float beamStrength;
 uniform float fog;
 uniform float fogBottom;
 
+// bad weather, see Lighting::addStorm
+uniform float storm;     // 0..1
+uniform float rain;      // 0..1
+uniform float wet;       // 0..1, everything outside
+uniform float flash;     // brightness of the lightning
+uniform vec3 strikePos;
+const vec3 FLASH_COLOR = vec3(0.72, 0.80, 1.0);
+
 // a signal flare, black when there is none
 uniform vec3 flarePos;
 uniform vec3 flareColor;
@@ -55,7 +63,7 @@ vec3 hazeColor(vec3 dir){
 }
 
 float hazeAmount(float dist, float far){
-    float haze = 1.0 - exp(-pow(dist * 0.00140, 1.6));
+    float haze = 1.0 - exp(-pow(dist * 0.00140 * (1.0 + 1.1 * rain), 1.6));
     return max(haze, smoothstep(far * 0.72, far * 0.97, dist)); // hides the end of the terrain
 }
 
@@ -82,6 +90,14 @@ vec3 reflectedFog(vec3 col, vec3 p, vec3 camera){
     float len = length(way);
     float depth = fogDepth(fogBottom, p.y, len * saturate((p.y - fogBottom) / max(way.y, 1e-3)));
     return mix(fogColor(way / len, 0.4), col, exp(-depth));
+}
+
+// what is wet mirrors the sky, most of all when it lies flat
+vec3 wetShine(vec3 N, vec3 V){
+    if (wet <= 0.0) return vec3(0.0);
+    vec3 R = reflect(-V, N);
+    float fresnel = 0.03 + 0.97 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+    return skyColor(vec3(R.x, abs(R.y), R.z)) * fresnel * wet * smoothstep(0.1, 0.9, N.y);
 }
 
 // for colors that were picked for the day and don't depend on the light otherwise
