@@ -293,6 +293,7 @@ void EndlessTerrain::draw(Shader& shader, int lodBias){
 	glm::vec3 dir = player.direction;
 	glm::mat4 viewProj = proj * player.getView();
 	int uploads = 0;
+	complete = true;
 
 	shader.use();
 	shader.setInt("heightMap", 1);
@@ -312,7 +313,10 @@ void EndlessTerrain::draw(Shader& shader, int lodBias){
 			chunk->update();
 			uploads += chunk->ready();
 		}
-		if (!chunk->ready()) continue;
+		if (!chunk->ready()){
+			complete = false;
+			continue;
+		}
 
 		glm::vec3 center((float)nj * scale, 0.0f, (float)ni * scale);
 		if (!boxInFrustum(viewProj, center + glm::vec3(-scale/2, -0.45f * REngine::MAX_TERRAIN_HEIGHT, -scale/2),

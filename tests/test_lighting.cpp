@@ -81,6 +81,18 @@ TEST(LightingTest, HorizonWeightsAddUpToOne) {
     }
 }
 
+TEST(LightingTest, FogIsThickestInTheMorning) {
+    auto mistAt = [](float hours){ DayCycle clock; clock.setHours(hours); return Lighting::mist(clock.getPhase()); };
+    for (float hours = 0.0f; hours < 24.0f; hours += 0.25f){
+        EXPECT_GE(mistAt(hours), 0.5f);
+        EXPECT_LE(mistAt(hours), 1.0f);
+        EXPECT_NEAR(mistAt(hours), mistAt(std::fmod(hours + 0.05f, 24.0f)), 0.02f) << "jump at " << hours;
+    }
+    EXPECT_GT(mistAt(7.0f), 0.95f);
+    EXPECT_GT(mistAt(7.0f), mistAt(3.0f));
+    EXPECT_GT(mistAt(3.0f), mistAt(12.0f));
+}
+
 TEST(DayCycleTest, ADayTakesAsLongAsItShould) {
     DayCycle clock;
     clock.minutesPerDay = 2.0f;

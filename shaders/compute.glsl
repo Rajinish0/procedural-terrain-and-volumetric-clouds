@@ -5,6 +5,7 @@
 layout (local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 layout (rgba16f, binding = 0) uniform writeonly image2D cloudOutput; // light, transmittance
 layout (r32f, binding = 1) uniform writeonly image2D distOutput;     // distance to the scene behind
+layout (rgba16f, binding = 2) uniform writeonly image2D fogOutput;   // light, transmittance
 
 #include "common.glsl"
 #include "clouds.glsl"
@@ -14,6 +15,10 @@ uniform mat4 invProjMat;
 uniform mat4 invViewMat;
 uniform vec3 camPos;
 uniform float HG;
+uniform float far;
+uniform float time;
+
+#include "aurora.glsl"
 
 const int   STEPS    = 72;
 const float MAX_DIST = 2800.0;
@@ -37,6 +42,42 @@ float opticalDepthToSun(vec3 p){
     return sum * extinction();
 }
 
+/*
+Fog on the water: a thin even part, and banks with billowy tops that drift through the fjords.
+Returns light and transmittance.
+*/
+vec4 fogBanks(vec3 dir, float dist, float noise){
+    const float TOP = 30.0;
+    const int FOG_STEPS = 20;
+    float dy = abs(dir.y) < 1e-4 ? 1e-4 : dir.y;
+    float a = (fogBottom - camPos.y) / dy, b = (fogBottom + TOP - camPos.y) / dy;
+    float start = max(min(a, b), 0.0), end = min(max(a, b), min(dist, far));
+    if (end <= start) return vec4(0.0, 0.0, 0.0, 1.0);
+
+    vec3 drift = vec3(5.0, 1.0, -4.0) * time / 1000.0; // whole numbers, the time starts again after 1000 seconds
+    vec3 light = vec3(0.0), background = hazeColor(dir);
+    float transmittance = 1.0, t0 = start;
+    float rare = 0.52 - 0.34 * min(fog, 1.6);
+    for (int i = 0; i < FOG_STEPS && transmittance > 0.02; ++i){
+        float s = float(i + 1) / float(FOG_STEPS);
+        float t1 = mix(start, end, s * (0.4 + 0.6 * s));
+        float t = mix(t0, t1, noise), dt = t1 - t0;
+        vec3 p = camPos + dir * t;
+        float h = p.y - fogBottom;
+
+        vec4 T = textureLod(texture_clouds, p / vec3(760.0, 380.0, 760.0) + drift, 0.0);
+        float top = (TOP + 4.0) * smoothstep(rare, rare + 0.60, (T.r - 0.68) / 0.27) - 7.0 * T.b;
+        float under = max(top - h, 0.0);
+        float bank = 0.030 * min(fog + 0.3, 1.5) * saturate(under / 13.0);
+
+        float stepT = exp(-bank * dt - 0.35 * fogDepth(camPos.y + dir.y * t0, camPos.y + dir.y * t1, dt));
+        light += transmittance * (1.0 - stepT) * mix(fogColor(dir, under * 0.09), background, hazeAmount(t, far));
+        transmittance *= stepT;
+        t0 = t1;
+    }
+    return vec4(light, transmittance);
+}
+
 void main(){
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     ivec2 size = imageSize(cloudOutput);
@@ -54,13 +95,19 @@ void main(){
     vec3 dir = normalize(mat3(invViewMat) * view.xyz);
     imageStore(distOutput, px, vec4(sceneDist));
 
+    float jitter = (bayer[(px.x & 3) + (px.y & 3) * 4] + 0.5) / 16.0;
+    if (fog > 0.0) imageStore(fogOutput, px, fogBanks(dir, sceneDist, jitter));
+
+    // the northern lights are behind the clouds, and here because they are blurry anyway
+    vec3 behind = night > 0.0 && sceneDist >= NO_HIT ? aurora(dir, 22, jitter) : vec3(0.0);
+
     // --- part of the ray inside of the layer
     float dy = abs(dir.y) < 1e-4 ? 1e-4 : dir.y;
     float a = (cloudBottom - camPos.y) / dy, b = (cloudTop - camPos.y) / dy;
     float start = max(min(a, b), 0.0);
     float end = min(max(a, b), min(sceneDist, MAX_DIST));
     if (end <= start){
-        imageStore(cloudOutput, px, vec4(0.0, 0.0, 0.0, 1.0));
+        imageStore(cloudOutput, px, vec4(behind, 1.0));
         return;
     }
 
@@ -69,7 +116,6 @@ void main(){
     float phase0 = mix(henyeyGreenstein(0.72, mu), henyeyGreenstein(HG, mu), 0.72);
     float phase1 = henyeyGreenstein(HG * 0.5, mu);
 
-    float jitter = (bayer[(px.x & 3) + (px.y & 3) * 4] + 0.5) / 16.0;
     float transmittance = 1.0, distSum = 0.0, weightSum = 0.0;
     vec3 light = vec3(0.0);
 
@@ -103,5 +149,6 @@ void main(){
         float haze = max(1.0 - exp(-pow(dist * 0.00075, 1.5)), smoothstep(MAX_DIST * 0.6, MAX_DIST, dist));
         light = mix(light, skyColor(dir) * (1.0 - transmittance), haze);
     }
+    light += behind * saturate((transmittance - 0.025) / 0.975);
     imageStore(cloudOutput, px, vec4(light, transmittance));
 }

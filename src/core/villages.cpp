@@ -344,16 +344,70 @@ void Villages::update(glm::vec3 position){
     std::sort(nearest.begin(), nearest.end(), [&](Cell a, Cell b){ return distance(a) < distance(b); });
 }
 
-bool Villages::findTarget(glm::vec2 from, float closest, float furthest, unsigned int random, glm::vec3& target) const{
+bool Villages::findTarget(glm::vec2 from, float closest, float furthest, unsigned int random, glm::vec3& target, bool withPier) const{
     std::vector<glm::vec3> good;
     for (Cell c : nearest){
         const glm::vec3 p = entries.at(c).village.center;
         const float d = glm::distance(glm::vec2(p.x, p.z), from);
+        if (withPier && entries.at(c).village.buildings[Village::PIER].empty()) continue;
         if (d > closest && d < furthest) good.push_back(p);
     }
     if (good.empty()) return false;
     target = good[random % good.size()];
     return true;
+}
+
+bool Villages::findDock(glm::vec2 from, glm::vec2& position, float& heading) const{
+    float best = 1e9f;
+    for (Cell c : nearest){
+        for (const Building& pier : entries.at(c).village.buildings[Village::PIER]){
+            const glm::vec2 out = frontOf(pier.yaw);
+            const glm::vec2 p = glm::vec2(pier.position.x, pier.position.z) + out * (pier.size.z + Boat::LENGTH * 0.5f + 0.8f);
+            float distance = glm::distance(p, from);
+            // rather a bit further away than right in front of a rock
+            for (float t = 10.0f; t < 110.0f; t += 5.0f)
+                if (Village::height(p + out * t, 6) > waterHeight - 1.0f){ distance += 110.0f - t; break; }
+            bool deep = true;
+            for (float t : {-3.0f, 0.0f, 3.5f, 7.0f})
+                deep = deep && Village::height(p + out * t) < waterHeight - Boat::DRAFT - 0.1f;
+            if (!deep || distance >= best) continue;
+            best = distance;
+            position = p;
+            heading = 180.0f - glm::degrees(pier.yaw);
+        }
+    }
+    return best < 1e9f;
+}
+
+void Villages::findObstacles(glm::vec2 p, std::vector<Boat::Obstacle>& obstacles) const{
+    obstacles.clear();
+    if (!enabled) return;
+    for (Cell c : nearest){
+        const Village& v = entries.at(c).village;
+        if (glm::distance(glm::vec2(v.center.x, v.center.z), p) > Village::EXTENT * 1.5f + 10.0f) continue;
+        for (const Building& b : v.buildings[Village::PIER]){
+            const glm::vec2 a(b.position.x, b.position.z);
+            obstacles.push_back({a, a + frontOf(b.yaw) * (b.size.z - b.size.x * 0.5f), b.size.x * 0.5f});
+        }
+        for (const Building& b : v.buildings[Village::BOAT]){
+            const glm::vec2 m(b.position.x, b.position.z), along = rightOf(b.yaw) * (b.size.x - b.size.z) * 0.5f;
+            obstacles.push_back({m - along, m + along, b.size.z * 0.5f});
+        }
+    }
+}
+
+void Villages::findPiers(glm::vec2 p, float within, std::vector<Deliveries::Pier>& piers) const{
+    piers.clear();
+    if (!enabled) return;
+    for (Cell c : nearest){
+        const Village& v = entries.at(c).village;
+        const glm::vec2 center(v.center.x, v.center.z);
+        if (glm::distance(center, p) > within + Village::EXTENT * 1.5f) continue;
+        for (const Building& b : v.buildings[Village::PIER]){
+            const glm::vec2 out = frontOf(b.yaw), end = glm::vec2(b.position.x, b.position.z) + out * b.size.z;
+            if (glm::distance(end, p) < within) piers.push_back({{end.x, b.position.y, end.y}, out, b.size.z, center});
+        }
+    }
 }
 
 const Village* Villages::find(glm::ivec2 cell) const{

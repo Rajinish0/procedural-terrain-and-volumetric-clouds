@@ -13,6 +13,9 @@
 #include "dynamic_system.h"
 #include "cloud_system.h"
 #include "lighting.h"
+#include "deliveries.h"
+#include "route.h"
+#include <interfaces/audio_manager_interface.h>
 
 namespace game {
     struct GameParameters{
@@ -35,6 +38,8 @@ namespace game {
         std::string circleTexture   = "textures/circle.png";
         std::string targetTexture   = "textures/blue_circle.png";
 
+        std::shared_ptr<IAudioManager> audio; // may be empty
+
         GameParameters(TextRenderer &textRenderer, Airplane &airplane, Camera &camera,
                        DynamicSystem &terrainSystem, CloudSystem &cloudSystem, 
                        SpriteRenderer &spriteRenderer)
@@ -56,6 +61,9 @@ namespace game {
 
         void onDrop();
 
+        // between the airplane and the boat. The picture goes dark for a moment
+        void switchVehicle();
+
         DayCycle clock;
 
         ~Game();
@@ -72,12 +80,31 @@ namespace game {
         glm::vec3 targetPos = glm::vec3(0.0f);
         bool hasTarget = false; // the villages around are still being built at the start
         bool showTarget = true;
+        float fog = 0.3f;
         void findTarget();
+
+        // --- the boat
+        Deliveries deliveries;
+        std::vector<Deliveries::Pier> piers; // around the boat
+        glm::vec3 pointer = glm::vec3(0.0f); // where to go: a pier for the boat, a village for the airplane
+        glm::vec3 flareStart = glm::vec3(0.0f);
+        float flareTime = -1.0f; // seconds since it was fired
+        float aurora = 1.0f;
+        Route route;
+        int unreachable = 0; // targets in a row that the boat can't get to
+        void updateRoute();
+        void updateDeliveries(float dt);
+        void updatePointer();
+        void addFlare(Lighting& lighting) const;
         bool dropped = false;
-        bool nightKeyDown = false;
+        bool nightKeyDown = false, boatKeyDown = false;
+        enum Switching {NOT, LEAVING, ARRIVING} switching = NOT;
+        float brightness = 1.0f, darkTime = 0.0f;
+        void updateSwitching(float dt);
         Sprite arrowSprite;
         Sprite circleSprite;
         Sprite targetSprite;
+        Sprite routeSprite; // one dot of the way to the target
         FrameBuffer fbo;
     };
 };

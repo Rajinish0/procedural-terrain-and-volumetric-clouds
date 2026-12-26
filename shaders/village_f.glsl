@@ -140,6 +140,6 @@ void main(){
         col += glass * fresnel * skyColor(vec3(R.x, abs(R.y), R.z));
         col += glass * sunColor * sun * pow(max(dot(R, sunDirection), 0.0), 200.0) * 4.0;
     }
-    if (haze) col = mix(col, hazeColor(-V), hazeAmount(dist, 900.0));
+    if (haze) col = mix(reflectedFog(col, world, camPos), hazeColor(-V), hazeAmount(dist, 900.0));
     fragcol = vec4(col, 1.0);
 }

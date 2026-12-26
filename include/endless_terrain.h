@@ -117,12 +117,16 @@ public:
 
     void update();
 
+    // whether everything that was needed for the last picture was there
+    bool isComplete() const { return complete; }
+
     // lodBias > 0 draws coarser meshes (used for the water reflection)
     void draw(Shader& shader, int lodBias = 0);
 
 private:
     E_T_TYPES::MESH_VEC LODMeshes;
     Camera& player;
+    bool complete = false;
     int size, chunkSize; 
     // MeshTypes::PAIR_HEIGHT_MAP history;
     /*

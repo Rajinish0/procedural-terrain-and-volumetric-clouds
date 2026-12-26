@@ -26,6 +26,7 @@ CloudSystem::CloudSystem(Camera& camera,
     compT      = createTarget(REngine::WIDTH, REngine::HEIGHT, GL_RGBA8);
     cloudT     = createTarget(REngine::WIDTH/2, REngine::HEIGHT/2, GL_RGBA16F);
     cloudDistT = createTarget(REngine::WIDTH/2, REngine::HEIGHT/2, GL_R32F);
+    fogT       = createTarget(REngine::WIDTH/2, REngine::HEIGHT/2, GL_RGBA16F);
 
     for (ComputeShader* s : {&computeShader, &compositeShader}){
         s->use();
@@ -42,7 +43,7 @@ CloudSystem::CloudSystem(Camera& camera,
     }
     setLighting(Lighting{});
     compositeShader.setInt("planeShadow", 8);
-    compositeShader.setFloat("planeShadowSize", REngine::PLANE_SHADOW_SIZE);
+    compositeShader.setInt("fogTexture", 9);
     }
 
 void CloudSystem::setSharedUniforms(ComputeShader& shader){
@@ -68,7 +69,10 @@ void CloudSystem::setLighting(const Lighting& lighting){
     }
 }
 
-void CloudSystem::setAirplaneShadow(GLuint texture, const glm::mat4& matrix){
+void CloudSystem::setAirplaneShadow(GLuint texture, const glm::mat4& matrix, float size, float start, bool onWater){
+    planeShadowSize = size;
+    planeShadowStart = start;
+    planeShadowOnWater = onWater;
     planeShadowT = texture;
     planeShadowMat = matrix;
 }
@@ -88,6 +92,7 @@ void CloudSystem::update(FrameBuffer& fbo){
     bind(6, GL_TEXTURE_2D, cloudT);
     bind(7, GL_TEXTURE_2D, cloudDistT);
     bind(8, GL_TEXTURE_2D, planeShadowT);
+    bind(9, GL_TEXTURE_2D, fogT);
 
     auto dispatch = [](unsigned int width, unsigned int height){
         glDispatchCompute((width + 15) / 16, (height + 15) / 16, 1);
@@ -97,10 +102,14 @@ void CloudSystem::update(FrameBuffer& fbo){
     setSharedUniforms(computeShader);
     glBindImageTexture(0, cloudT, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
     glBindImageTexture(1, cloudDistT, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+    glBindImageTexture(2, fogT, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
     dispatch(REngine::WIDTH/2, REngine::HEIGHT/2);
 
     setSharedUniforms(compositeShader);
     compositeShader.setMatrix("planeShadowMat", planeShadowMat);
+    compositeShader.setFloat("planeShadowSize", planeShadowSize);
+    compositeShader.setFloat("planeShadowStart", planeShadowStart);
+    compositeShader.setBool("planeShadowOnWater", planeShadowOnWater);
     glBindImageTexture(0, compT, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
     dispatch(REngine::WIDTH, REngine::HEIGHT);
 }

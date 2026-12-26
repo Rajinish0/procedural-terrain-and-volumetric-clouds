@@ -1,6 +1,8 @@
 #version 430 core
 
 #include "common.glsl"
+#include "waves.glsl"
+#include "aurora.glsl"
 
 in vec4 clipPos;
 in vec3 worldPos;
@@ -41,6 +43,11 @@ void main(){
                + ripple(p / 97.0 + moveFac * vec2(-1.0, 0.0)) * 0.40;
     float gust = texture(noiseMap, p / 420.0 + moveFac * vec2(1.0, 0.0)).r; // calm and windy areas
     slope *= mix(0.05, 0.17, gust) / (1.0 + dist * 0.0045);
+    vec4 trail = wake(p);
+    vec2 swell = waveSlope(p, dist) + trail.zw * 1.6;
+    // the pictures of the surroundings are shifted less by long waves, otherwise they would be torn apart
+    vec2 distortion = slope - swell * 0.30 / (1.0 + dist * 0.02);
+    slope -= swell;
     vec3 N = normalize(vec3(slope.x, 1.0, slope.y));
     if (below) N = -N;
 
@@ -48,7 +55,7 @@ void main(){
     vec2 screen = clipPos.xy / clipPos.w * 0.5 + 0.5;
     float rayPerZ = dist / clipPos.w;
     float straight = max(viewZ(texture(depthMap, screen).r) - clipPos.w, 0.0) * rayPerZ;
-    vec2 refrUV = clamp(screen + slope * 0.35 * saturate(straight / 8.0), 0.001, 0.999);
+    vec2 refrUV = clamp(screen + distortion * 0.35 * saturate(straight / 8.0), 0.001, 0.999);
     float path = (viewZ(texture(depthMap, refrUV).r) - clipPos.w) * rayPerZ;
     if (path < 0.0){ // that is something in front of the water
         refrUV = screen;
@@ -63,9 +70,14 @@ void main(){
     vec3 R = reflect(-V, N);
     R.y = abs(R.y);
     vec3 reflected = skyColor(R);
+    if (night > 0.0) reflected += aurora(R, 10, 0.5); // the waves hide the steps
+    if (fog > 0.0){
+        float rise = min(R.y * 500.0, 60.0);
+        reflected = mix(fogColor(R, 0.4), reflected, exp(-fogDepth(fogBottom, fogBottom + rise, rise / max(R.y, 1e-3))));
+    }
     float open = 1.0;
     if (!below){
-        vec2 reflUV = clamp(vec2(screen.x, 1.0 - screen.y) + slope * vec2(0.5, 0.9), 0.001, 0.999);
+        vec2 reflUV = clamp(vec2(screen.x, 1.0 - screen.y) + distortion * vec2(0.5, 0.9), 0.001, 0.999);
         vec4 mirror = texture(reflectionMap, reflUV);
         open = 1.0 - mirror.a;
         reflected = reflected * open + mirror.rgb;
@@ -78,6 +90,13 @@ void main(){
     float s = max(dot(R, sunDirection), 0.0);
     col += sunColor * open * (pow(s, 900.0) * 9.0 + pow(s, 90.0) * 0.35) * (0.15 + 0.85 * fresnel);
 
+    // so does the flare
+    if (flareColor.g > 0.0){
+        vec3 toFlare = flarePos - worldPos;
+        float f = max(dot(R, normalize(toFlare)), 0.0);
+        col += flareColor * (pow(f, 500.0) * 5.0 + pow(f, 60.0) * 0.12) * (0.1 + 0.9 * fresnel);
+    }
+
     // the landing light mostly bounces away from the camera
     vec3 beam = beamLight(worldPos, N);
     col += beam * vec3(0.05, 0.09, 0.10);
@@ -89,6 +108,13 @@ void main(){
     float shore = saturate(1.0 - depth / 2.4);
     float foam = smoothstep(0.60, 0.88, bubbles * 1.10 + shore * 0.32) * smoothstep(0.0, 0.35, shore);
     foam *= smoothstep(420.0, 120.0, dist);
+    // foam behind the boat breaks up into patches while it disappears
+    float churned = saturate(trail.g);
+    float fine = texture(noiseMap, p / 2.3).r * 0.5 + texture(noiseMap, p.yx / 5.1).g * 0.5;
+    float patches = smoothstep(0.86, 0.36, fine + 0.55 * (1.0 - churned)) * (0.55 + 0.45 * fine);
+    foam = max(foam, patches * smoothstep(0.02, 0.35, churned));
+    // the bubbles below the surface make the water lighter
+    col = mix(col, dimAtNight(vec3(0.10, 0.27, 0.27)) * (0.5 + 0.8 * max(sunDirection.y, 0.0)), 0.55 * smoothstep(0.0, 0.6, churned) * (1.0 - fresnel));
     col = mix(col, vec3(0.78, 0.84, 0.86) * (sunColor * 0.22 + skyAmbient * 0.6 + beam), foam * 0.85);
 
     // no hard line where water and land meet

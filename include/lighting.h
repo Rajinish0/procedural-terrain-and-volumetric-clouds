@@ -83,6 +83,15 @@ struct Lighting{
     glm::vec3 lampPos[3]   = {glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f)},
               lampColor[3] = {glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f)};
 
+    // a signal flare, black when there is none
+    glm::vec3 flarePos = glm::vec3(0.0f), flareColor = glm::vec3(0.0f);
+
+    // northern lights, 0 = none
+    float aurora = 0.0f;
+
+    // fog that lies on the water, 0 = none. fogBottom is the height of the water
+    float fog = 0.0f, fogBottom = 0.0f;
+
     // lighthouses, see Villages::addLights
     static constexpr int BEACONS = 3;
     glm::vec3 beaconPos[BEACONS] = {};
@@ -143,6 +152,22 @@ struct Lighting{
         return l;
     }
 
+    // Northern lights come and go in the course of some minutes, but only when it is really dark
+    void addAurora(float strength){
+        const float turn = time / 1000.0f * glm::two_pi<float>(); // the time starts again after 1000 seconds
+        const float wave = 0.62f + 0.26f * std::sin(turn * 5.0f + 1.2f) + 0.12f * std::sin(turn * 13.0f);
+        aurora = strength * wave * glm::smoothstep(0.75f, 1.0f, night);
+        skyAmbient += glm::vec3(0.006f, 0.030f, 0.016f) * aurora;
+    }
+
+    // how foggy it is at that time: it builds up at night, is thickest after sunrise and thin from noon on
+    static float mist(float phase){
+        const float morning = glm::radians(12.0f);
+        float d = std::remainder(phase - morning, glm::two_pi<float>());
+        d /= glm::radians(d > 0.0f ? 48.0f : 80.0f); // the sun dissolves it faster than it came
+        return 0.50f + 0.50f * std::exp(-d * d);
+    }
+
     // for Shader and ComputeShader, which has to be in use
     template <typename S>
     void apply(const S& shader) const{
@@ -162,6 +187,11 @@ struct Lighting{
         shader.setVec3("beamPos", beamPos);
         shader.setVec3("beamDir", beamDir);
         shader.setFloat("beamStrength", beamStrength);
+        shader.setFloat("fog", fog);
+        shader.setVec3("flarePos", flarePos);
+        shader.setVec3("flareColor", flareColor);
+        shader.setFloat("auroraStrength", aurora);
+        shader.setFloat("fogBottom", fogBottom);
         for (int i = 0; i < 3; ++i){
             const std::string index = "[" + std::to_string(i) + "]";
             shader.setVec3("lampPos" + index, lampPos[i]);

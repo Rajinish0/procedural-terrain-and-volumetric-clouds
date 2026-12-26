@@ -52,6 +52,6 @@ void main(){
     col += beamLight(world, N);
     col *= albedo;
 
-    if (haze) col = mix(col, hazeColor(-V), hazeAmount(dist, 900.0));
+    if (haze) col = mix(reflectedFog(col, world, camPos), hazeColor(-V), hazeAmount(dist, 900.0));
     fragcol = vec4(col, 1.0);
 }

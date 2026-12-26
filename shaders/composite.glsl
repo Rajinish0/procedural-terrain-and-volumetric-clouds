@@ -12,6 +12,7 @@ uniform sampler2D sceneTexture;
 uniform sampler2D depthTexture;
 uniform sampler2D cloudTexture;     // half resolution
 uniform sampler2D cloudDistTexture;
+uniform sampler2D fogTexture;       // as large as the clouds
 uniform mat4 invProjMat;
 uniform mat4 invViewMat;
 uniform vec3 camPos;
@@ -19,6 +20,8 @@ uniform float far;
 uniform sampler2D planeShadow;      // silhouette of the airplane seen from the sun, in alpha
 uniform mat4 planeShadowMat;
 uniform float planeShadowSize;
+uniform float planeShadowStart;     // closer than this it is the airplane itself, or the boat
+uniform bool planeShadowOnWater;
 uniform vec3 lampPos[3];
 uniform vec3 lampColor[3];
 uniform float time;
@@ -36,10 +39,10 @@ const float NO_HIT = 10000.0;
 Averages over the 4x4 dither pattern of the ray marcher.
 Samples from another distance are ignored, otherwise clouds would bleed over mountains.
 */
-vec4 upscaleClouds(ivec2 px, float dist){
+void upscaleClouds(ivec2 px, float dist, out vec4 clouds, out vec4 mist){
     ivec2 last = textureSize(cloudTexture, 0) - 1;
     ivec2 corner = (px - 1) / 2 - 1;
-    vec4 sum = vec4(0.0);
+    vec4 sum = vec4(0.0), fogSum = vec4(0.0);
     float weights = 0.0;
     for (int y = 0; y < 4; ++y){
         for (int x = 0; x < 4; ++x){
@@ -48,10 +51,12 @@ vec4 upscaleClouds(ivec2 px, float dist){
             vec2 o = abs(vec2(c) + 0.5 - (vec2(px) + 0.5) * 0.5);
             float w = max(2.2 - o.x, 0.0) * max(2.2 - o.y, 0.0) / (0.001 + max(abs(d - dist) / dist - 0.05, 0.0));
             sum += texelFetch(cloudTexture, c, 0) * w;
+            if (fog > 0.0) fogSum += texelFetch(fogTexture, c, 0) * w;
             weights += w;
         }
     }
-    return sum / weights;
+    clouds = sum / weights;
+    mist = fog > 0.0 ? fogSum / weights : vec4(0.0, 0.0, 0.0, 1.0);
 }
 
 float cloudShadow(vec3 p){
@@ -70,7 +75,8 @@ float airplaneShadow(vec3 p){
     vec3 q = (planeShadowMat * vec4(p, 1.0)).xyz;
     float behind = q.z * planeShadowSize; // distance from the airplane along the light
     // almost every pixel stops here. The airplane doesn't shadow itself
-    if (max(abs(q.x), abs(q.y)) > 1.4 || behind < 2.8) return 1.0;
+    float closest = planeShadowOnWater && p.y < fogBottom + 0.4 ? 0.0 : planeShadowStart;
+    if (max(abs(q.x), abs(q.y)) > 1.4 || behind < closest) return 1.0;
 
     // the sun is a disc and not a point, so the edges get softer with the distance
     float radius = (0.02 + behind * 0.0047) / (2.0 * planeShadowSize);
@@ -220,6 +226,16 @@ float targetColumn(vec3 dir, float dist){
     return targetStrength * exp(-gap * gap / (width * width)) * smoothstep(0.0, 8.0, y) * smoothstep(120.0, 20.0, y);
 }
 
+// the light of the flare itself
+vec3 flare(vec3 dir, float dist){
+    vec3 o = flarePos - camPos;
+    float distance = length(o), along = dot(o, dir);
+    if (along <= 0.0 || distance > dist + 1.0) return vec3(0.0);
+    float size = 0.22 + distance * 0.0035;
+    float d = length(cross(dir, o)) / size;
+    return flareColor * (4.0 * exp(-d * d) + 0.35 / (1.0 + d * d * 0.35) * smoothstep(40.0, 0.0, d));
+}
+
 vec3 toneMap(vec3 x){ // ACES fit by Krzysztof Narkowicz
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
@@ -246,6 +262,10 @@ void main(){
         lit = mix(lit, 1.0, beam / (beam + sunColor.g * 0.5 + skyAmbient.g));
         col *= mix(vec3(0.42, 0.47, 0.56), vec3(1.0), lit);
         if (night > 0.0) col *= 1.0 + 9.0 * BEACON_COLOR * beaconOnSurface(p);
+        if (flareColor.g > 0.0){
+            vec3 v = p - flarePos;
+            col *= 1.0 + flareColor * (0.10 + 1.5 * night) / (1.0 + dot(v, v) / 1100.0);
+        }
         col = mix(col, hazeColor(dir), hazeAmount(dist, far));
     }
     else {
@@ -260,15 +280,21 @@ void main(){
         }
     }
 
-    vec4 clouds = upscaleClouds(px, dist);
+    float noise = fract(52.9829189 * fract(dot(vec2(px), vec2(0.06711056, 0.00583715))));
+    vec4 clouds, mist;
+    upscaleClouds(px, dist, clouds, mist);
+    bool aboveClouds = camPos.y > cloudBottom; // otherwise the fog is in front of them
+    if (aboveClouds) col = col * mist.a + mist.rgb;
     // the ray marcher stops at 2 %, but the moon must not shine through a thick cloud
     col = col * saturate((clouds.a - 0.025) / 0.975) + clouds.rgb;
+    if (!aboveClouds) col = col * mist.a + mist.rgb;
 
-    float noise = fract(52.9829189 * fract(dot(vec2(px), vec2(0.06711056, 0.00583715))));
     if (targetStrength > 0.0)
         col = mix(col, vec3(0.10, 0.45, 1.10) * (0.35 + 0.65 * (1.0 - night)), 0.6 * targetColumn(dir, dist));
     if (night > 0.0)
         col += airplaneLights(dir, dist, noise) + beacons(dir, dist);
+
+    if (flareColor.g > 0.0) col += flare(dir, dist) * (1.0 - hazeAmount(distance(flarePos, camPos), far));
 
     col = pow(toneMap(col * 0.80), vec3(1.0 / 2.2));
     // less than one step of 8 bit noise, prevents bands in the sky

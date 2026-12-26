@@ -43,12 +43,15 @@ public:
     void setLighting(const Lighting& lighting);
 
     // see DynamicSystem::getShadowTexture
-    void setAirplaneShadow(GLuint texture, const glm::mat4& matrix);
+    // size is half the width of the area, start how far behind the middle the shadow begins
+    void setAirplaneShadow(GLuint texture, const glm::mat4& matrix, float size, float start, bool onWater);
 
     void addConfigParamsToImgui();
 
 private:
-    unsigned int compT, cloudT, cloudDistT;
+    unsigned int compT, cloudT, cloudDistT, fogT;
+    float planeShadowSize = REngine::PLANE_SHADOW_SIZE, planeShadowStart = 2.8f;
+    bool planeShadowOnWater = false;
     ComputeShader compositeShader{"shaders/composite.glsl"};
     glm::vec3 boundingRectDims;
     Camera& camera;

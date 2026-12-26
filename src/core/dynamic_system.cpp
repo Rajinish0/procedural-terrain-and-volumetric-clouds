@@ -7,9 +7,10 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
         waterShader(waterShader), airplane(airplane), terrain(camera), waterHeight(waterHeight), 
         moveFac(0.0f), noiseTexture(funcs::genNoiseTexture()),
         normalMap("textures/normal_map.png", Texture::DIFFUSE, GL_REPEAT, GL_REPEAT),
-        sunDirection(sunDirection), birds(waterHeight), villages(waterHeight), trees(waterHeight)
+        sunDirection(sunDirection), birds(waterHeight), villages(waterHeight), trees(waterHeight), boat(waterHeight)
         {
             createShadowTarget();
+            createWaterMesh();
             // alpha 0 marks "nothing but sky" for the water shader
             reflection.setClearColor(glm::vec4(0.0f));
 
@@ -32,7 +33,9 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
             waterShader.setFloat("near", REngine::NEAR_VIEW);
             waterShader.setFloat("far", REngine::FAR_VIEW);
 
-            for (Shader* s : {&birdShader, &villageShader, &treeShader}){
+            waterShader.setFloat("waterHeight", waterHeight);
+
+            for (Shader* s : {&birdShader, &villageShader, &treeShader, &boatShader}){
                 s->use();
                 s->setMatrix("proj", terrain.proj);
             }
@@ -41,19 +44,50 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
         }
 
 void DynamicSystem::update(float dt){
-        airplane.update(dt);
-        birds.update(dt, airplane.getPos(), sunHeight);
+        waveTime = std::fmod((float)glfwGetTime(), 1000.0f);
+        boat.waveStrength = waveStrength;
+        if (sailing){
+            villages.findObstacles({boat.getPos().x, boat.getPos().z}, boat.obstacles);
+            if (window) boat.readKeys(window);
+        }
+        else airplane.update(dt);
+        boat.update(dt, waveTime);
+        if (sailing){
+            const glm::vec3 bow = boat.getDirection();
+            boat.moveCamera(camera, window, dt);
+            wake.update(dt, {boat.getPos().x, boat.getPos().z}, {bow.x, bow.z}, boat.getSpeed(), boat.getEngine());
+        }
+        birds.update(dt, getPlayerPos(), sunHeight);
         moveFac += moveVel * dt;
         moveFac -= (int)moveFac;
 }
 
 
+bool DynamicSystem::setSailing(bool sail){
+    if (sail && !sailing){
+        const glm::vec2 plane(airplane.getPos().x, airplane.getPos().z);
+        if (!boat.isPlaced() || glm::distance(plane, glm::vec2(boat.getPos().x, boat.getPos().z)) > 450.0f){
+            glm::vec2 p;
+            float heading;
+            if (!villages.findDock(plane, p, heading)) return false;
+            boat.place(p, heading);
+        }
+        boat.resetCamera();
+        boat.moveCamera(camera, nullptr, 0.0f);
+    }
+    else if (!sail && sailing) airplane.placeCamera();
+    wake.stop();
+    sailing = sail;
+    return true;
+}
+
 void DynamicSystem::setLighting(const Lighting& lighting){
-    for (Shader* s : {&shader, &airplaneShader, &waterShader, &birdShader, &villageShader, &villageShadowShader, &treeShader, &treeShadowShader}){
+    for (Shader* s : {&shader, &airplaneShader, &waterShader, &birdShader, &villageShader, &villageShadowShader, &treeShader, &treeShadowShader, &boatShader}){
         s->use();
         lighting.apply(*s);
     }
     sunDirection = lighting.direction;
+    waveTime = lighting.time;
     sunHeight = lighting.sunPosition.y;
 
     // the 12th channel of the light map is something else
@@ -90,13 +124,43 @@ void DynamicSystem::createShadowTarget(){
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+// Fine triangles around the camera for the waves, and coarse ones up to the horizon
+void DynamicSystem::createWaterMesh(){
+    const int RINGS = 180, SIDES = 224;
+    const float FIRST = 0.4f, LAST = REngine::FAR_VIEW * 1.5f;
+    std::vector<glm::vec2> points{glm::vec2(0.0f)};
+    std::vector<unsigned int> indices;
+    for (int ring = 0; ring < RINGS; ++ring){
+        const float r = FIRST * std::pow(LAST / FIRST, (float)ring / (RINGS - 1));
+        for (int side = 0; side < SIDES; ++side){
+            const float a = glm::two_pi<float>() * side / SIDES;
+            points.push_back(r * glm::vec2(std::cos(a), std::sin(a)));
+            const unsigned int next = (side + 1) % SIDES, now = 1 + ring * SIDES, before = now - SIDES;
+            if (ring == 0) indices.insert(indices.end(), {0u, now + side, now + next});
+            else indices.insert(indices.end(), {before + side, now + side, now + next, before + side, now + next, before + next});
+        }
+    }
+    waterIndices = (int)indices.size();
+    glGenVertexArrays(1, &waterVAO);
+    glGenBuffers(2, waterBuffers);
+    glBindVertexArray(waterVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, waterBuffers[0]);
+    glBufferData(GL_ARRAY_BUFFER, points.size() * sizeof(glm::vec2), points.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, waterBuffers[1]);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(unsigned int), indices.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(glm::vec2), nullptr);
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
 /*
 The sun is so far away that its light is parallel: whatever is behind the silhouette of the
 airplane, as seen from the sun, is in its shadow. composite.glsl looks that up for every pixel.
 */
 void DynamicSystem::drawAirplaneShadow(){
-    const float size = REngine::PLANE_SHADOW_SIZE;
-    const glm::vec3 center = airplane.getPos();
+    const float size = getShadowSize();
+    const glm::vec3 center = sailing ? boat.getPos() + Y_AXIS * 1.2f : airplane.getPos();
     const glm::mat4 view = glm::lookAt(center + sunDirection * size, center, Y_AXIS);
     const glm::mat4 proj = glm::ortho(-size, size, -size, size, 0.0f, 2.0f * size);
     shadowMatrix = proj * view;
@@ -111,10 +175,21 @@ void DynamicSystem::drawAirplaneShadow(){
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
 
-    shadowShader.use();
-    shadowShader.setMatrix("view", view);
-    shadowShader.setMatrix("proj", proj);
-    airplane.drawModel(shadowShader);
+    if (sailing){
+        boatShader.use();
+        villages.bind(boatShader, true);
+        trees.bind(boatShader, true);
+        boatShader.setMatrix("view", view);
+        boatShader.setMatrix("proj", proj);
+        boat.draw(boatShader);
+        boatShader.setMatrix("proj", terrain.proj);
+    }
+    else {
+        shadowShader.use();
+        shadowShader.setMatrix("view", view);
+        shadowShader.setMatrix("proj", proj);
+        airplane.drawModel(shadowShader);
+    }
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, shadowTexture);
@@ -160,6 +235,38 @@ void DynamicSystem::drawTrees(bool reflected){
     trees.draw(treeShader, terrain.proj * camera.getView(), reflected);
 }
 
+void DynamicSystem::drawBoat(bool reflected){
+    if (!boat.isPlaced() || glm::distance(boat.getPos(), camera.position) > (reflected ? 250.0f : 700.0f)) return;
+    boatShader.use();
+    boatShader.setMatrix("view", camera.getView());
+    boatShader.setVec3("camPos", camera.position);
+    boatShader.setBool("haze", reflected);
+    if (reflected)
+        boatShader.setVec4("planeNorm", glm::vec4(0.0f, 1.0f, 0.0f, -waterHeight));
+
+    // are the mountains in the way of the light?
+    const glm::vec3 p = boat.getPos();
+    const glm::vec2 toLight = glm::normalize(glm::vec2(sunDirection.x, sunDirection.z) + 1e-5f);
+    float slope = 0.0f;
+    for (float t = 6.0f; t < 500.0f; t *= 1.25f)
+        slope = std::max(slope, (Village::height(glm::vec2(p.x, p.z) + toLight * t, 4) - p.y - 1.0f) / t);
+    const float above = std::asin(glm::clamp(sunDirection.y, -1.0f, 1.0f)) - std::atan(slope);
+    boatShader.setFloat("sunlit", glm::smoothstep(-0.05f, 0.05f, above));
+
+    villages.bind(boatShader, reflected);
+    trees.bind(boatShader, reflected);
+    boat.draw(boatShader);
+}
+
+void DynamicSystem::drawCrates(bool reflected){
+    if (crates.empty()) return;
+    airplaneShader.use();
+    airplaneShader.setMatrix("view", camera.getView());
+    if (reflected)
+        airplaneShader.setVec4("planeNorm", glm::vec4(0.0f, 1.0f, 0.0f, -waterHeight));
+    for (const glm::mat4& m : crates) airplane.drawCrate(airplaneShader, m);
+}
+
 // the scene seen from below the water surface, everything under water is clipped
 void DynamicSystem::drawReflection(){
     const glm::vec3 position = camera.position;
@@ -183,11 +290,13 @@ void DynamicSystem::drawReflection(){
     shader.setBool("haze", false);
     drawVillages(true);
     drawTrees(true);
+    drawBoat(true);
+    drawCrates(true);
 
     airplaneShader.use();
     airplaneShader.setMatrix("view", camera.getView());
     airplaneShader.setVec4("planeNorm", abovewater);
-    airplane.draw(airplaneShader);
+    if (!sailing) airplane.draw(airplaneShader);
     drawBirds(true);
 
     reflection.unBind();
@@ -201,10 +310,9 @@ void DynamicSystem::drawReflection(){
 void DynamicSystem::drawWaterPlane(){
     waterShader.use();
     waterShader.setMatrix("view", camera.getView());
-    glm::mat4 m = glm::translate(glm::mat4(1.0f), glm::vec3(camera.position.x, waterHeight, camera.position.z));
-    m = glm::rotate(m, glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-    m = glm::scale(m, glm::vec3(REngine::FAR_VIEW * 1.5f));
-    waterShader.setMatrix("model", m);
+    waterShader.setFloat("time", waveTime);
+    Waves::apply(waterShader, waveStrength);
+    wake.bind(waterShader, 5);
     waterShader.setFloat("moveFac", moveFac);
     waterShader.setVec3("camPos", camera.position);
 
@@ -217,8 +325,8 @@ void DynamicSystem::drawWaterPlane(){
 
     // the shader blends with the refraction itself
     glDisable(GL_BLEND);
-    glBindVertexArray(plane.VAO);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glBindVertexArray(waterVAO);
+    glDrawElements(GL_TRIANGLES, waterIndices, GL_UNSIGNED_INT, nullptr);
     glBindVertexArray(0);
     glEnable(GL_BLEND);
 }
@@ -261,6 +369,8 @@ void DynamicSystem::draw(FrameBuffer& fbo){
 
     drawVillages(false);
     drawTrees(false);
+    drawBoat(false);
+    drawCrates(false);
 
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 
@@ -280,7 +390,7 @@ void DynamicSystem::draw(FrameBuffer& fbo){
 
     airplaneShader.use();
     airplaneShader.setMatrix("view", camera.getView());
-    airplane.draw(airplaneShader);
+    if (!sailing) airplane.draw(airplaneShader);
     drawBirds(false);
 
     fbo.unBind();
@@ -289,6 +399,7 @@ void DynamicSystem::draw(FrameBuffer& fbo){
 void DynamicSystem::addConfigParamsToImgui()
 {
     ImGui::Checkbox("Draw Water", &drawWater);
+    ImGui::SliderFloat("Waves", &waveStrength, 0.0f, 3.0f);
     ImGui::Checkbox("Birds", &birds.enabled);
     ImGui::Checkbox("Villages", &villages.enabled);
     ImGui::Checkbox("Trees", &trees.enabled);

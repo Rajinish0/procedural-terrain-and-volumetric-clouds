@@ -98,6 +98,7 @@ void main(){
                          + LAMP_COLOR * traces.r * lampsOn() * 0.55);
 
     if (haze){
+        col = reflectedFog(col, fragpos, camPos);
         vec3 toFrag = fragpos - camPos;
         float dist = length(toFrag);
         col = mix(col, hazeColor(toFrag / dist), hazeAmount(dist, 900.0));

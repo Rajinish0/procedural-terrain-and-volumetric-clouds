@@ -20,6 +20,14 @@ uniform vec3 beamPos;
 uniform vec3 beamDir;
 uniform float beamStrength;
 
+// fog that lies on the water, see Lighting::fog
+uniform float fog;
+uniform float fogBottom;
+
+// a signal flare, black when there is none
+uniform vec3 flarePos;
+uniform vec3 flareColor;
+
 float saturate(float v){ return clamp(v, 0.0, 1.0); }
 
 float remap(float v, float lo, float hi, float newLo, float newHi){
@@ -49,6 +57,31 @@ vec3 hazeColor(vec3 dir){
 float hazeAmount(float dist, float far){
     float haze = 1.0 - exp(-pow(dist * 0.00140, 1.6));
     return max(haze, smoothstep(far * 0.72, far * 0.97, dist)); // hides the end of the terrain
+}
+
+const float FOG_HEIGHT = 9.0; // it gets thinner by 63 % over this height
+
+// how much fog there is between two heights on a way of that length, without the banks
+float fogDepth(float y0, float y1, float len){
+    float a = exp(-max(y0 - fogBottom, 0.0) / FOG_HEIGHT), b = exp(-max(y1 - fogBottom, 0.0) / FOG_HEIGHT);
+    float dh = abs(y1 - y0) / FOG_HEIGHT;
+    return 0.012 * fog * len * (dh > 0.01 ? abs(a - b) / dh : 0.5 * (a + b));
+}
+
+// below: how much fog is above that point, towards the light
+vec3 fogColor(vec3 dir, float above){
+    float mu = dot(dir, sunDirection);
+    float forward = 0.51 / pow(1.49 - 1.4 * mu, 1.5); // it glows when the sun is behind it
+    return sunColor * (0.125 + 0.11 * forward) * (0.35 + 0.65 * exp(-above)) + skyAmbient * 0.85;
+}
+
+// for the reflections: the way from the water to p, seen from the camera below the surface
+vec3 reflectedFog(vec3 col, vec3 p, vec3 camera){
+    if (fog <= 0.0) return col;
+    vec3 way = p - camera;
+    float len = length(way);
+    float depth = fogDepth(fogBottom, p.y, len * saturate((p.y - fogBottom) / max(way.y, 1e-3)));
+    return mix(fogColor(way / len, 0.4), col, exp(-depth));
 }
 
 // for colors that were picked for the day and don't depend on the light otherwise

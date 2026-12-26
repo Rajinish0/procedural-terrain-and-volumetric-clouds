@@ -177,6 +177,7 @@ int main() {
 		myAirPlane, 
 		REngine::MAX_TERRAIN_HEIGHT, waterHeight,
 		 sunD);
+	terrainSystem.attach(window.window);
 	CloudSystem CloudSystem(
 		camera,
 		computeShdr,
@@ -195,6 +196,7 @@ int main() {
 			spriteRenderer
 	);
 
+	gameParams->audio = audioMgr;
 	game::Game myGame(gameParams);
 
 	ImGui::CreateContext();

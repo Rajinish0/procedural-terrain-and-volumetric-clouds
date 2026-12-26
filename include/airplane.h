@@ -9,6 +9,7 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtx/quaternion.hpp>
 #include "camera.h"
+#include "chase_camera.h"
 #include "window.h"
 #include "engine_consts.h"
 #include "packet.h"
@@ -43,6 +44,8 @@ public:
 
     void draw(Shader& shader);
     void drawModel(Shader& shader); // without the packets
+    // only the package without its parachute, for the boat
+    void drawCrate(Shader& shader, const glm::mat4& matrix) const;
 
     // position lights and the landing light, they are only switched on when it gets dark
     void addLights(Lighting& lighting) const;
@@ -55,9 +58,14 @@ public:
 
     void attach(Window *window);
     void updateCameraFeatures(float dt);
+    // puts the camera behind the plane at once
+    void placeCamera();
 
     // turns the camera around the plane, in degrees. It returns by itself after a while
     void lookAround(float yaw, float pitch);
+
+    // 1 is as loud and as high as the recording
+    void setEngineSound(float volume, float pitch);
 
     void addConfigParamsToImgui();
 
@@ -105,7 +113,7 @@ private:
     float coolDown = -0.1f;
     const float MAX_COOL_DOWN = 3.0f;
     const float MIN_COOL_DOWN = -0.5F;
-    std::string packetSound;
+    std::string packetSound, engineSound;
 
     std::function<void()> onDrop = [](){};
     
@@ -133,15 +141,7 @@ private:
           propellerBlur  = 0.0f; // angle covered while the "shutter" is open
     int frame = 0;
 
-    // chase camera, angles in radians
-    float cameraYaw = 0.0f, cameraPitch = 0.0f,
-          lookYaw   = 0.0f, lookPitch   = 0.0f, // added by the mouse
-          sinceLook = 0.0f,
-          cameraPull = 0.0f; // extra distance at high speed
-    bool cameraPlaced = false, dragging = false;
-    double dragX = 0.0, dragY = 0.0;
-
-    void readMouse();
+    ChaseCamera chase;
 
     bool lightKeyDown = false;
     glm::mat4 modelMatrix() const;

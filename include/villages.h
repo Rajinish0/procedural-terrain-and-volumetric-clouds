@@ -8,6 +8,8 @@
 #include <memory>
 #include <utility>
 #include <vector>
+#include "boat.h"
+#include "deliveries.h"
 #include "lighting.h"
 #include "shader.h"
 
@@ -79,7 +81,15 @@ public:
     void addLights(Lighting& lighting) const;
 
     // the center of a random village that is between two distances away, false if there is none yet
-    bool findTarget(glm::vec2 from, float closest, float furthest, unsigned int random, glm::vec3& target) const;
+    bool findTarget(glm::vec2 from, float closest, float furthest, unsigned int random, glm::vec3& target, bool withPier = false) const;
+
+    // a free place at the end of the nearest pier, looking away from the land. False if there is none yet
+    bool findDock(glm::vec2 from, glm::vec2& position, float& heading) const;
+
+    // the piers and boats around that point
+    void findObstacles(glm::vec2 p, std::vector<Boat::Obstacle>& obstacles) const;
+
+    void findPiers(glm::vec2 p, float within, std::vector<Deliveries::Pier>& piers) const;
 
     // nullptr while it is still being generated
     const Village* find(glm::ivec2 cell) const;

@@ -12,6 +12,9 @@
 #include "birds.h"
 #include "villages.h"
 #include "trees.h"
+#include "boat.h"
+#include "wake.h"
+#include "waves.h"
 
 class DynamicSystem{
 public:
@@ -29,6 +32,17 @@ public:
     // silhouette of the airplane in the alpha channel, and the matrix that looks along the sunlight
     GLuint getShadowTexture() const { return shadowTexture; }
     const glm::mat4& getShadowMatrix() const { return shadowMatrix; }
+    float getShadowSize() const { return sailing ? 5.0f : REngine::PLANE_SHADOW_SIZE; }
+
+    // The player is either in the airplane or in the boat, the other one waits.
+    // Without a boat nearby it starts at the nearest pier. False if there is none
+    bool setSailing(bool sail);
+    bool isSailing() const { return sailing; }
+    glm::vec3 getPlayerPos() const { return sailing ? boat.getPos() : airplane.getPos(); }
+    glm::vec3 getPlayerDirection() const { return sailing ? boat.getDirection() : airplane.getDirection(); }
+
+    // for the keyboard and the mouse
+    void attach(GLFWwindow* window) { this->window = window; }
 
 private:
     void drawReflection();
@@ -38,6 +52,9 @@ private:
     void drawBirds(bool reflected);
     void drawVillages(bool reflected);
     void drawTrees(bool reflected);
+    void drawBoat(bool reflected);
+    void createWaterMesh();
+    void drawCrates(bool reflected);
 
 public:
     Camera& camera;
@@ -68,6 +85,16 @@ public:
     Shader treeShader{"shaders/tree_v.glsl", "shaders/tree_f.glsl"},
            treeShadowShader{"shaders/tree_v.glsl", "shaders/depth_f.glsl"};
     Trees trees;
+    Shader boatShader{"shaders/boat_v.glsl", "shaders/boat_f.glsl"};
+    Boat boat;
+    Wake wake;
+    bool sailing = false;
+    std::vector<glm::mat4> crates; // packages of the boat, see Deliveries::place
+    float waveStrength = 1.0f;
+    float waveTime = 0.0f; // see Lighting::time
+    GLFWwindow* window = nullptr;
+    GLuint waterVAO = 0, waterBuffers[2] = {};
+    int waterIndices = 0;
     bool drawNormals = false;
     bool lineMode = false;
 };

@@ -3,7 +3,8 @@
 Airplane::Airplane(const AirplaneParameters &params)
     : Model(params.modelPath),
       RigidBody(1.0f, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::mat3(1.0f)*3.0f),
-      audioMgr(params.audioManager), dropPackage(false), packetSound(params.packetSound)
+      audioMgr(params.audioManager), dropPackage(false), packetSound(params.packetSound),
+      engineSound(params.aircraftSound)
     {
         this->linearDamp = 0.5f;
         this->angularDamp = 0.3f;
@@ -285,6 +286,13 @@ void Airplane::draw(Shader& shader) {
         pkt.draw(shader);
 }
 
+void Airplane::drawCrate(Shader& shader, const glm::mat4& matrix) const{
+    shader.setMatrix("model", glm::scale(matrix, glm::vec3(0.5f)));
+    for (size_t i = 0; i < airDropModel->meshes.size(); ++i)
+        if (airDropModel->meshNames[i].find("CarePackage") != std::string::npos)
+            airDropModel->meshes[i].draw(shader);
+}
+
 glm::mat4 Airplane::modelMatrix() const{
     glm::mat4 rot = glm::toMat4(orient);
     glm::mat4 trans = glm::translate(glm::mat4(1.0f), pos);
@@ -348,7 +356,7 @@ void Airplane::drawModel(Shader& shader) {
 
 void Airplane::setHeading(float degrees){
     orient = glm::angleAxis(glm::radians(-degrees), Y_AXIS);
-    cameraPlaced = false;
+    chase.reset();
 }
 
 void Airplane::mount(Camera *camera){
@@ -360,83 +368,32 @@ void Airplane::attach(Window *window){
 }
 
 void Airplane::lookAround(float yaw, float pitch){
-    const float limit = glm::radians(REngine::CAMERA_MAX_PITCH);
-    lookYaw = std::remainder(lookYaw + glm::radians(yaw), glm::two_pi<float>());
-    lookPitch = glm::clamp(cameraPitch + lookPitch + glm::radians(pitch), -limit, limit) - cameraPitch;
-    sinceLook = 0.0f;
+    chase.lookAround(glm::radians(yaw), glm::radians(pitch));
 }
 
-void Airplane::readMouse(){
-    bool pressed = glfwGetMouseButton(window->window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
-    double x, y;
-    if (pressed && !dragging){
-        if (ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse) return;
-        // hidden and not stopped by the edge of the screen
-        glfwSetInputMode(window->window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-        glfwGetCursorPos(window->window, &dragX, &dragY);
-    }
-    else if (!pressed && dragging)
-        glfwSetInputMode(window->window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-    dragging = pressed;
-
-    if (dragging){
-        glfwGetCursorPos(window->window, &x, &y);
-        lookAround((float)(x - dragX) * REngine::MOUSE_LOOK_SPEED,
-                   (float)(dragY - y) * REngine::MOUSE_LOOK_SPEED);
-        dragX = x;
-        dragY = y;
-    }
+void Airplane::placeCamera(){
+    chase.reset();
+    if (camera) updateCameraFeatures(0.0f);
 }
 
-/*
-Swings behind the plane with some delay, so that you see it turn and climb, and keeps the horizon
-level. Only the angles are smoothed: the plane itself always stays at the same place on the screen.
-*/
+void Airplane::setEngineSound(float volume, float pitch){
+    if (audioMgr) audioMgr->setLoop(engineSound, volume, pitch);
+}
+
+// see ChaseCamera
 void Airplane::updateCameraFeatures(float dt) {
     const glm::vec3 nose = getDirection();
     const float speed = glm::length(linearVel);
-    const float noseYaw = std::atan2(nose.z, nose.x);
-    const float limit = glm::radians(REngine::CAMERA_MAX_PITCH);
+    GLFWwindow* keys = window ? window->window : nullptr;
     // doesn't tilt quite as much as the plane
-    const float wantedPitch = getClimb() * 0.85f;
-    const float wantedPull = glm::clamp((speed - REngine::CRUISE_SPEED) * 0.1f, -1.0f, 4.0f);
-
-    if (!cameraPlaced){
-        cameraYaw = noseYaw;
-        cameraPitch = wantedPitch;
-        cameraPull = wantedPull;
-        cameraPlaced = true;
-    }
-    auto approach = [dt](float rate){ return 1.0f - std::exp(-rate * dt); };
-    cameraYaw   += std::remainder(noseYaw - cameraYaw, glm::two_pi<float>()) * approach(cameraFollow);
-    cameraPitch += (wantedPitch - cameraPitch) * approach(cameraFollow);
-    cameraPull  += (wantedPull - cameraPull) * approach(1.5f);
-
-    if (window) readMouse();
-    sinceLook += dt;
-    if (!dragging && sinceLook > REngine::CAMERA_RETURN_TIME){
-        // starts slowly
-        float rate = 2.5f * glm::smoothstep(0.0f, 1.0f, sinceLook - REngine::CAMERA_RETURN_TIME);
-        lookYaw   -= lookYaw * approach(rate);
-        lookPitch -= lookPitch * approach(rate);
-    }
-
-    camera->setYaw(glm::degrees(cameraYaw + lookYaw));
-    camera->setPitch(glm::degrees(glm::clamp(cameraPitch + lookPitch, -limit, limit)));
-    camera->updateDirection();
-    camera->position = this->pos + Y_AXIS * REngine::CAMERA_HEIGHT
-                     - camera->direction * (cameraDistance + cameraPull);
+    chase.follow(*camera, keys, this->pos + Y_AXIS * REngine::CAMERA_HEIGHT,
+                 std::atan2(nose.z, nose.x), getClimb() * 0.85f, cameraDistance,
+                 glm::clamp((speed - REngine::CRUISE_SPEED) * 0.1f, -1.0f, 4.0f), cameraFollow, dt);
 
     // look at the plane from the front while C is held
-    if (window && glfwGetKey(window->window, GLFW_KEY_C) == GLFW_PRESS){
-        glm::vec3 ahead = getDirection();
-        ahead = glm::normalize(glm::vec3(ahead.x, 0.0f, ahead.z));
-        glm::vec3 offset = ahead * 3.8f - glm::cross(ahead, Y_AXIS) * 2.4f + Y_AXIS * 0.8f;
-        glm::vec3 toPlane = -glm::normalize(offset);
-        camera->position = this->pos + offset;
-        camera->setYaw(glm::degrees(std::atan2(toPlane.z, toPlane.x)));
-        camera->setPitch(glm::degrees(std::asin(toPlane.y)));
-        camera->updateDirection();
+    if (keys && glfwGetKey(keys, GLFW_KEY_C) == GLFW_PRESS){
+        glm::vec3 ahead = glm::normalize(glm::vec3(nose.x, 0.0f, nose.z));
+        ChaseCamera::lookFrom(*camera, this->pos, ahead * 3.8f - glm::cross(ahead, Y_AXIS) * 2.4f + Y_AXIS * 0.8f);
     }
 }
 

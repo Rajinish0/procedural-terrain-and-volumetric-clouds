@@ -8,8 +8,10 @@ namespace game {
 
 	
 	Game::Game(std::shared_ptr<GameParameters> params)
-		:params(params), arrowSprite(params->arrowTexture),
-		 circleSprite(params->circleTexture), targetSprite(params->targetTexture)
+		:params(params), 
+		 route([water = params->terrainSystem.waterHeight](glm::vec2 p){ return water - Village::height(p, 6); }, Boat::DRAFT + 0.35f),
+		 arrowSprite(params->arrowTexture),
+		 circleSprite(params->circleTexture), targetSprite(params->targetTexture), routeSprite(params->targetTexture)
 		{
 			params->airplane.bindOnDrop(
 				std::bind(&Game::onDrop, this)
@@ -32,6 +34,7 @@ namespace game {
 
 			targetSprite.setSize(10.0f);
 			targetSprite.setPulsating(true);
+			routeSprite.setSize(3.0f);
 		}
 
 	void Game::update(float dt){
@@ -41,26 +44,129 @@ namespace game {
 			bool pressed = glfwGetKey(window, GLFW_KEY_N) == GLFW_PRESS;
 			if (pressed && !nightKeyDown) clock.skipAhead();
 			nightKeyDown = pressed;
+			pressed = glfwGetKey(window, GLFW_KEY_B) == GLFW_PRESS;
+			if (pressed && !boatKeyDown) switchVehicle();
+			boatKeyDown = pressed;
 		}
 		clock.update(dt);
+		updateSwitching(dt);
 
-		glm::vec2 p = 
-		{params->airplane.getPos().x,
-		 params->airplane.getPos().z};
-		if (hasTarget && glm::length2(p - targetCoords) < params->distThresholdSqr && 
+		const glm::vec3 player = params->terrainSystem.getPlayerPos();
+		glm::vec2 p = {player.x, player.z};
+		if (hasTarget && !params->terrainSystem.isSailing() && glm::length2(p - targetCoords) < params->distThresholdSqr && 
 			this->dropped)
 		{
 			hasTarget = false;
 		}
+		updateDeliveries(dt);
 		if (!hasTarget) findTarget();
+		updatePointer();
+		updateRoute();
 
 		this->dropped = false;
 	}
 
+	void Game::updateDeliveries(float dt){
+		DynamicSystem& world = params->terrainSystem;
+		if (flareTime >= 0.0f && (flareTime += dt) > 12.0f) flareTime = -1.0f;
+
+		const glm::vec3 boat = world.boat.getPos();
+		piers.clear();
+		if (world.isSailing()){
+			world.villages.findPiers({boat.x, boat.z}, 900.0f, piers);
+			GLFWwindow* window = world.window;
+			const bool space = window && glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS;
+			const Deliveries::Result r = deliveries.update(dt, world.boat, piers, hasTarget, targetCoords, space);
+			if (r.knocks && params->audio) params->audio->play2D("audio/crate.wav");
+			// not back to the village where they come from, and only where a boat can go
+			if (r.event == Deliveries::LOADED && 
+				(!hasTarget || glm::distance(r.village, targetCoords) < 1.0f || !Deliveries::nearest(piers, {boat.x, boat.z}, 900.0f, &targetCoords)))
+				hasTarget = false;
+			if (r.event == Deliveries::DELIVERED){
+				hasTarget = false;
+				flareStart = r.position + glm::vec3(0.0f, 1.5f, 0.0f);
+				flareTime = 0.0f;
+				if (params->audio) params->audio->play2D("audio/bell.wav");
+			}
+		}
+		world.crates.clear();
+		deliveries.place(world.boat, piers, world.isSailing(), world.crates);
+	}
+
+	void Game::updatePointer(){
+		DynamicSystem& world = params->terrainSystem;
+		pointer = targetPos;
+		if (!world.isSailing()) return;
+		// to unload in the village, or to the nearest packages
+		const glm::vec2 p(world.boat.getPos().x, world.boat.getPos().z);
+		const Deliveries::Pier* pier = Deliveries::nearest(piers, p, 900.0f, deliveries.getCargo() ? &targetCoords : nullptr);
+		if (pier) pointer = pier->end;
+	}
+
+	void Game::updateRoute(){
+		DynamicSystem& world = params->terrainSystem;
+		const glm::vec3 player = world.getPlayerPos();
+		const glm::vec2 from(player.x, player.z);
+		glm::vec2 to(pointer.x, pointer.z);
+		if (!world.isSailing()){
+			route.fly(from, to);
+			return;
+		}
+		// next to the end of the pier, where the water is deep
+		const Deliveries::Pier* pier = Deliveries::nearest(piers, to, 1.0f);
+		if (pier) to += pier->out * 5.0f;
+		route.sail(from, to);
+		// some villages are at another lake
+		if (route.hasFailed() && deliveries.getCargo() && !deliveries.isBusy() && hasTarget && unreachable < 12){
+			++unreachable;
+			hasTarget = false;
+		}
+		else if (!route.isSearching() && !route.hasFailed()) unreachable = 0;
+	}
+
+	// rises quickly, then sinks slowly until it burns out
+	void Game::addFlare(Lighting& lighting) const{
+		if (flareTime < 0.0f) return;
+		const float t = flareTime, up = 1.0f - std::exp(-t * 1.5f);
+		lighting.flarePos = flareStart + glm::vec3(3.0f * std::sin(t * 0.6f), 62.0f * up - 1.7f * t, 3.0f * std::sin(t * 0.45f));
+		const float flicker = 0.88f + 0.12f * std::sin(t * 31.0f) * std::sin(t * 17.0f);
+		lighting.flareColor = glm::vec3(0.16f, 1.0f, 0.30f) * 2.2f * flicker * glm::smoothstep(0.0f, 0.15f, t) * glm::smoothstep(12.0f, 9.0f, t);
+	}
+
+	void Game::switchVehicle(){
+		if (switching == NOT) switching = LEAVING;
+	}
+
+	void Game::updateSwitching(float dt){
+		DynamicSystem& world = params->terrainSystem;
+		if (switching == LEAVING){
+			brightness = std::max(brightness - dt * 4.0f, 0.0f);
+			if (brightness > 0.0f) return;
+			world.setSailing(!world.isSailing()); // or it stays, when there is no pier around
+			switching = ARRIVING;
+			darkTime = 0.0f;
+		}
+		else if (switching == ARRIVING){
+			// the land around the new place may still have to be generated
+			darkTime += dt;
+			if (darkTime < 0.15f || (darkTime < 1.5f && !world.terrain.isComplete())) return;
+			brightness = std::min(brightness + dt * 2.5f, 1.0f);
+			if (brightness >= 1.0f) switching = NOT;
+		}
+
+		// the boat doesn't have a recording of its own yet, a slow propeller sounds similar
+		if (world.isSailing()){
+			const float power = std::fabs(world.boat.getEngine());
+			params->airplane.setEngineSound(0.25f + 0.35f * power, 0.40f + 0.22f * power);
+		}
+		else params->airplane.setEngineSound(1.0f, 1.0f);
+	}
+
 	void Game::findTarget(){
-		const glm::vec3 p = params->airplane.getPos();
+		const glm::vec3 p = params->terrainSystem.getPlayerPos();
 		const unsigned int random = (unsigned int)funcs::genRandomCoords2d(0.0f, 1000000.0f).x;
-		hasTarget = params->terrainSystem.villages.findTarget({p.x, p.z}, params->minRange, params->maxRange, random, targetPos);
+		hasTarget = params->terrainSystem.villages.findTarget({p.x, p.z}, params->minRange, params->maxRange, random, targetPos,
+														params->terrainSystem.isSailing());
 		if (hasTarget) targetCoords = {targetPos.x, targetPos.z};
 	}
 
@@ -69,13 +175,21 @@ namespace game {
 
 		Lighting lighting = Lighting::at(clock.getPhase());
 		lighting.time = std::fmod((float)glfwGetTime(), 1000.0f);
-		params->airplane.addLights(lighting);
+		// from the boat you look through all of it and not down on it
+		lighting.fog = fog * Lighting::mist(clock.getPhase()) * (params->terrainSystem.isSailing() ? 0.55f : 1.0f);
+		lighting.fogBottom = params->terrainSystem.waterHeight;
+		const bool sailing = params->terrainSystem.isSailing();
+		if (sailing) params->terrainSystem.boat.addLights(lighting);
+		else params->airplane.addLights(lighting);
 		params->terrainSystem.villages.addLights(lighting);
+		addFlare(lighting);
+		lighting.addAurora(aurora);
 		if (hasTarget && showTarget){
-			const glm::vec3 p = params->airplane.getPos();
-			lighting.targetPos = targetPos;
+			const glm::vec3 p = params->terrainSystem.getPlayerPos();
+			const float nearby = sailing ? 14.0f : 70.0f;
+			lighting.targetPos = pointer;
 			// it is only in the way when the village is already below
-			lighting.targetStrength = glm::smoothstep(70.0f, 150.0f, glm::distance(targetCoords, glm::vec2(p.x, p.z)));
+			lighting.targetStrength = glm::smoothstep(nearby, nearby * 2.2f, glm::distance(glm::vec2(pointer.x, pointer.z), glm::vec2(p.x, p.z)));
 		}
 		params->terrainSystem.setLighting(lighting);
 		params->cloudSystem.setLighting(lighting);
@@ -85,15 +199,15 @@ namespace game {
 		// fbo.BindWithoutClear();
 		// spriteShader.use();
 
-		glm::vec2 airplanePos = glm::vec2(params->airplane.getPos().x, 
-										  params->airplane.getPos().z);
+		const glm::vec3 player = params->terrainSystem.getPlayerPos();
+		glm::vec2 airplanePos = glm::vec2(player.x, player.z);
 
-		glm::vec2 diff = (targetCoords - airplanePos);
+		glm::vec2 diff = (glm::vec2(pointer.x, pointer.z) - airplanePos);
 		float dist     = glm::length(diff);
 		glm::vec2 dir  = diff / std::max(dist, 0.001f);
 		
 		// glm::vec3 localVel = params->airplane.getLocalLinVel();
-		glm::vec3 currentDir = params->airplane.getDirection();
+		glm::vec3 currentDir = params->terrainSystem.getPlayerDirection();
 		float currentTheta = std::atan2(currentDir.z, currentDir.x);
 		// float theta = std::atan2(-dir.y, dir.x);
 
@@ -122,9 +236,14 @@ namespace game {
 		// fbo.unBind();
 
 		params->cloudSystem.setAirplaneShadow(params->terrainSystem.getShadowTexture(),
-											  params->terrainSystem.getShadowMatrix());
+											  params->terrainSystem.getShadowMatrix(),
+											  params->terrainSystem.getShadowSize(), sailing ? 4.5f : 2.8f, sailing);
 		params->cloudSystem.update(fbo);
+		screenShader.use();
+		screenShader.setFloat("fade", glm::smoothstep(0.0f, 1.0f, brightness));
 		params->cloudSystem.draw(screenShader);
+
+		if (brightness < 1.0f) return; // switching between airplane and boat
 
 		glDisable(GL_DEPTH_TEST);
 		glEnable(GL_BLEND);
@@ -138,7 +257,7 @@ namespace game {
 		 << ')';
 		
 		// std::cout << glm::length2(p - targetCoords) << std::endl;
-		if (hasTarget && glm::length2(p - targetCoords) < params->distThresholdSqr ){
+		if (hasTarget && !sailing && glm::length2(p - targetCoords) < params->distThresholdSqr ){
 			params->textRenderer.renderText(textShader, 
 				/*text*/
 				"DROP HERE"
@@ -184,6 +303,15 @@ namespace game {
 		glm::vec3 pos = glm::vec3(700.0f, 500.0f, 0.0f);
 		params->spriteRenderer.draw(circleSprite, spriteShader, pos);
 
+		if (hasTarget){
+			for (glm::vec2 dot : route.dots(airplanePos, 50.0f, 440.0f)){
+				const glm::vec2 offset = (dot - airplanePos) / 10.0f;
+				if (glm::length(offset) > 11.0f) // the arrow is there
+					params->spriteRenderer.draw(routeSprite, spriteShader, glm::vec3(glm::vec2(750.0f, 550.0f) + offset, 0.0f),
+												0.0f, SpriteRenderer::CENTER);
+			}
+		}
+
 		pos = glm::vec3(735.0f, 535.0f, 0.0f); 
 		params->spriteRenderer.draw(arrowSprite, spriteShader, pos, currentTheta);
 
@@ -206,6 +334,9 @@ namespace game {
 		if (ImGui::SliderFloat("Time of Day", &hours, 0.0f, 23.99f, label))
 			clock.setHours(hours);
 		ImGui::Checkbox("Time Passes", &clock.running);
+		if (ImGui::Button(params->terrainSystem.isSailing() ? "Fly (B)" : "Sail (B)")) switchVehicle();
+		ImGui::SliderFloat("Fog", &fog, 0.0f, 3.0f);
+		ImGui::SliderFloat("Northern Lights", &aurora, 0.0f, 2.0f);
 		ImGui::Checkbox("Show Target Village", &showTarget);
 		ImGui::SliderFloat("Minutes per Day", &clock.minutesPerDay, 1.0f, 60.0f);
 		// ImGui::ColorEdit3("Text Color", &params->coordsTextColor[0]);

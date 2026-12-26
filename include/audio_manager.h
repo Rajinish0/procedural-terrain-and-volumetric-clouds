@@ -26,12 +26,14 @@ public:
     bool isReady;
     void play2D(const std::string &filename, bool loop = false) override;
     void update() override;
+    void setLoop(const std::string &filename, float volume, float pitch) override;
 
 private:
     ALCdevice* device = nullptr;
     ALCcontext* context = nullptr;
     bool initOpenAL();
     std::vector<_buf_source_loop> currentPlaying;
+    std::map<std::string, ALuint*> loops; // the sources of the endless sounds
 };
 
 
