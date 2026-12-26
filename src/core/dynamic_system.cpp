@@ -7,7 +7,9 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
         waterShader(waterShader), airplane(airplane), terrain(camera), waterHeight(waterHeight), 
         moveFac(0.0f), noiseTexture(funcs::genNoiseTexture()),
         normalMap("textures/normal_map.png", Texture::DIFFUSE, GL_REPEAT, GL_REPEAT),
-        sunDirection(sunDirection), birds(waterHeight), villages(waterHeight), trees(waterHeight), boat(waterHeight)
+        sunDirection(sunDirection), birds(waterHeight), villages(waterHeight), trees(waterHeight), boat(waterHeight),
+        traffic(waterHeight, [waterHeight](glm::vec2 p){ return waterHeight - Village::height(p, 6); }),
+        seaLife(waterHeight, [waterHeight](glm::vec2 p){ return waterHeight - Village::height(p, 5); })
         {
             createShadowTarget();
             createWaterMesh();
@@ -36,7 +38,7 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
 
             waterShader.setFloat("waterHeight", waterHeight);
 
-            for (Shader* s : {&birdShader, &villageShader, &treeShader, &boatShader}){
+            for (Shader* s : {&birdShader, &villageShader, &treeShader, &boatShader, &animalShader, &sprayShader}){
                 s->use();
                 s->setMatrix("proj", terrain.proj);
             }
@@ -49,6 +51,7 @@ void DynamicSystem::update(float dt){
         boat.waveStrength = getWaves();
         if (sailing){
             villages.findObstacles({boat.getPos().x, boat.getPos().z}, boat.obstacles);
+            traffic.addObstacles({boat.getPos().x, boat.getPos().z}, boat.obstacles);
             if (window) boat.readKeys(window);
         }
         else if (!waiting) airplane.update(dt);
@@ -75,6 +78,12 @@ void DynamicSystem::update(float dt){
         rainFallen.x = std::fmod(rainFallen.x, 60.0f); // both boxes in rain_v.glsl fit into that
         rainFallen.z = std::fmod(rainFallen.z, 60.0f);
         frameTime += (dt - frameTime) * 0.2f;
+        const glm::vec2 player(getPlayerPos().x, getPlayerPos().z);
+        villages.findPiers(player, 900.0f, piers);
+        if (!waiting && !villages.busy()) traffic.update(dt, waveTime, getWaves(), player, boat.isPlaced() ? &boat : nullptr, piers);
+        ships.clear();
+        for (const Traffic::Ship& s : traffic.getShips()) ships.push_back(s.position);
+        if (!waiting) seaLife.update(dt, getPlayerPos(), sailing ? boat.getVelocity() : glm::vec2(airplane.getDirection().x, airplane.getDirection().z), sailing, ships);
         moveFac += moveVel * dt;
         moveFac -= (int)moveFac;
 }
@@ -103,7 +112,7 @@ bool DynamicSystem::setSailing(bool sail){
 }
 
 void DynamicSystem::setLighting(const Lighting& lighting){
-    for (Shader* s : {&shader, &airplaneShader, &waterShader, &birdShader, &villageShader, &villageShadowShader, &treeShader, &treeShadowShader, &boatShader, &rainShader, &splashShader}){
+    for (Shader* s : {&shader, &airplaneShader, &waterShader, &birdShader, &villageShader, &villageShadowShader, &treeShader, &treeShadowShader, &boatShader, &rainShader, &splashShader, &animalShader, &sprayShader}){
         s->use();
         lighting.apply(*s);
     }
@@ -267,18 +276,47 @@ void DynamicSystem::drawBoat(bool reflected){
     if (reflected)
         boatShader.setVec4("planeNorm", glm::vec4(0.0f, 1.0f, 0.0f, -waterHeight));
 
-    // are the mountains in the way of the light?
-    const glm::vec3 p = boat.getPos();
+    boatShader.setFloat("sunlit", isSunlit(boat.getPos()));
+
+    villages.bind(boatShader, reflected);
+    trees.bind(boatShader, reflected);
+    boat.draw(boatShader);
+}
+
+// are the mountains in the way of the light?
+float DynamicSystem::isSunlit(glm::vec3 p) const{
     const glm::vec2 toLight = glm::normalize(glm::vec2(sunDirection.x, sunDirection.z) + 1e-5f);
     float slope = 0.0f;
     for (float t = 6.0f; t < 500.0f; t *= 1.25f)
         slope = std::max(slope, (Village::height(glm::vec2(p.x, p.z) + toLight * t, 4) - p.y - 1.0f) / t);
     const float above = std::asin(glm::clamp(sunDirection.y, -1.0f, 1.0f)) - std::atan(slope);
-    boatShader.setFloat("sunlit", glm::smoothstep(-0.05f, 0.05f, above));
+    return glm::smoothstep(-0.05f, 0.05f, above);
+}
 
+void DynamicSystem::drawTraffic(bool reflected){
+    if (traffic.getShips().empty()) return;
+    boatShader.use();
+    boatShader.setMatrix("view", camera.getView());
+    boatShader.setVec3("camPos", camera.position);
+    boatShader.setBool("haze", reflected);
+    if (reflected)
+        boatShader.setVec4("planeNorm", glm::vec4(0.0f, 1.0f, 0.0f, -waterHeight));
     villages.bind(boatShader, reflected);
     trees.bind(boatShader, reflected);
-    boat.draw(boatShader);
+    traffic.draw(boatShader, boat, camera.position, reflected ? 300.0f : 800.0f, [this](glm::vec3 p){ return isSunlit(p); });
+}
+
+void DynamicSystem::drawAnimals(bool reflected){
+    if (seaLife.getAnimals().empty()) return;
+    animalShader.use();
+    animalShader.setMatrix("view", camera.getView());
+    animalShader.setVec3("camPos", camera.position);
+    animalShader.setBool("haze", reflected);
+    if (reflected)
+        animalShader.setVec4("planeNorm", glm::vec4(0.0f, 1.0f, 0.0f, -waterHeight));
+    villages.bind(animalShader, reflected);
+    trees.bind(animalShader, reflected);
+    seaLife.draw(animalShader, [this](glm::vec3 p){ return isSunlit(p); });
 }
 
 void DynamicSystem::drawCrates(bool reflected){
@@ -315,6 +353,8 @@ void DynamicSystem::drawReflection(){
     drawTrees(true);
     drawBoat(true);
     drawCrates(true);
+    drawTraffic(true);
+    drawAnimals(true);
 
     airplaneShader.use();
     airplaneShader.setMatrix("view", camera.getView());
@@ -336,6 +376,8 @@ void DynamicSystem::drawWaterPlane(){
     waterShader.setFloat("time", waveTime);
     Waves::apply(waterShader, getWaves());
     wake.bind(waterShader, 5);
+    traffic.apply(waterShader);
+    seaLife.apply(waterShader);
     waterShader.setFloat("moveFac", moveFac);
     waterShader.setVec3("camPos", camera.position);
 
@@ -394,6 +436,8 @@ void DynamicSystem::draw(FrameBuffer& fbo){
     drawTrees(false);
     drawBoat(false);
     drawCrates(false);
+    drawTraffic(false);
+    drawAnimals(false);
 
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 
@@ -415,6 +459,10 @@ void DynamicSystem::draw(FrameBuffer& fbo){
     airplaneShader.setMatrix("view", camera.getView());
     if (!sailing) airplane.draw(airplaneShader);
     drawBirds(false);
+
+    sprayShader.use();
+    sprayShader.setMatrix("view", camera.getView());
+    seaLife.drawSpray();
 
     fbo.unBind();
 }
@@ -460,6 +508,8 @@ void DynamicSystem::addConfigParamsToImgui()
     ImGui::Checkbox("Draw Water", &drawWater);
     ImGui::SliderFloat("Waves", &waveStrength, 0.0f, 3.0f);
     ImGui::Checkbox("Birds", &birds.enabled);
+    ImGui::Checkbox("Other Boats", &traffic.enabled);
+    ImGui::Checkbox("Whales and Dolphins", &seaLife.enabled);
     ImGui::Checkbox("Villages", &villages.enabled);
     ImGui::Checkbox("Trees", &trees.enabled);
     ImGui::Checkbox("Draw Normals", &drawNormals);

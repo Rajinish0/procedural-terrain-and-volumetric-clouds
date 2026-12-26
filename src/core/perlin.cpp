@@ -275,6 +275,7 @@ glm::vec3 Perlin2d::noiseWithDerivative(float x, float y) const {
 Mountains, cut by a network of winding fjords. The middle of a fjord is where a second, much
 larger noise is zero: the contour lines of noise are long smooth curves that never just end.
 Across a fjord: deep water, a gentle shore where people can live, then the mountains.
+Large regions are calm instead: wide bays with low islands, and green hills behind the shore.
 */
 float Perlin2d::terrainHeight(float x, float y, int octaves) const {
 	const float WORLD = 200.0f, HEIGHT = 128.0f; // units of the numbers below: world units
@@ -288,9 +289,13 @@ float Perlin2d::terrainHeight(float x, float y, int octaves) const {
 	// value / slope is nearly the distance. Where the slope is small two fjords meet in a wide basin
 	const float distance = std::fabs(value) / std::max(glm::length(slopeOfValue) * 0.159f, 0.075f) * WORLD;
 
-	const float width = 78.0f + 48.0f * noiseWithDerivative(0.9f * x + 31.7f, 0.9f * y + 2.3f).x
+	// --- 0 in the calm regions, 1 between the high mountains
+	const float region = noiseWithDerivative(0.21f * x + 5.13f, 0.21f * y + 12.71f).x;
+	const float wild = glm::smoothstep(-0.10f, 0.26f, region + 0.10f * bends.x);
+
+	const float width = 78.0f + 34.0f * (1.0f - wild) + 48.0f * noiseWithDerivative(0.9f * x + 31.7f, 0.9f * y + 2.3f).x
 	                          + 16.0f * noiseWithDerivative(2.3f * x + 8.1f, 2.3f * y + 17.9f).x;
-	const float shore = 34.0f + 34.0f * bends.x;
+	const float shore = 34.0f + 34.0f * bends.x + 22.0f * (1.0f - wild);
 	const float inland = distance - std::max(width, 34.0f); // from the shoreline, negative in the water
 
 	// --- mountains
@@ -316,14 +321,17 @@ float Perlin2d::terrainHeight(float x, float y, int octaves) const {
 	if (inland < 0.0f) {
 		// the bottom of the fjord, and a few small islands where it is wide
 		const float bottom = 5.0f - 36.0f * (1.0f - std::exp(inland / 26.0f)) + 2.0f * sum;
-		const float island = (mountain(sum - 0.12f) * HEIGHT + 6.0f) * glm::smoothstep(-22.0f, -48.0f, inland) - 6.0f;
+		const float island = (mountain(sum - 0.12f) * HEIGHT * (0.35f + 0.65f * wild) + 6.0f) * glm::smoothstep(-22.0f, -48.0f, inland) - 6.0f;
 		return std::max(bottom, sum > 0.12f ? island : bottom) / HEIGHT;
 	}
 	const float ground = 5.0f + 2.6f * (1.0f - std::exp(-inland / 9.0f)) + 0.085f * std::min(inland, 90.0f) + 5.0f * sum * glm::smoothstep(0.0f, 30.0f, inland)
 	                   + 2.0f * sum * glm::smoothstep(30.0f, 0.0f, inland);
 	const float rise = glm::smoothstep(shore, shore + 105.0f, inland);
 	if (rise <= 0.0f) return ground / HEIGHT;
-	return glm::mix(ground / HEIGHT, std::max(mountain(0.92f * sum + 0.27f + 0.12f * rise), ground / HEIGHT * 0.7f), rise);
+	const float peaks = wild > 0.0f ? mountain(0.92f * sum + 0.27f + 0.12f * rise) : 0.0f;
+	// round hills: the fine octaves hardly count, only their sum does
+	const float hills = (ground + 26.0f * glm::smoothstep(-0.25f, 0.65f, sum) - 3.0f) / HEIGHT;
+	return glm::mix(ground / HEIGHT, std::max(glm::mix(hills, peaks, wild), ground / HEIGHT * 0.7f), rise);
 }
 
 Perlin2d::~Perlin2d() {

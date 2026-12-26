@@ -55,6 +55,7 @@ namespace game {
 		updateStart(dt);
 		updateSwitching(dt);
 		updateWeather(dt);
+		playSeaSounds();
 
 		const glm::vec3 player = params->terrainSystem.getPlayerPos();
 		glm::vec2 p = {player.x, player.z};
@@ -107,6 +108,24 @@ namespace game {
 		}
 		// the engine of the airplane is much louder
 		if (rainPlaying) audio->setLoop("audio/rain.wav", weather.getRain() * (world.isSailing() ? 0.5f : 0.3f), 1.0f);
+	}
+
+	// horns of the ships, whales and dolphins
+	void Game::playSeaSounds(){
+		DynamicSystem& world = params->terrainSystem;
+		IAudioManager* audio = params->audio.get();
+		auto play = [&](const char* file, glm::vec3 from, float volume, float pitch, float reach){
+			const float distance = glm::distance(from, params->camera.position) / reach;
+			volume *= (world.isSailing() ? 1.0f : 0.4f) / (1.0f + distance * distance);
+			if (audio && volume > 0.02f) audio->playOnce(file, volume, pitch);
+		};
+		Traffic::Horn horn;
+		while (world.traffic.hear(horn)) play("audio/horn.wav", horn.position, 0.9f, horn.pitch, 110.0f);
+		SeaLife::Sound sound;
+		while (world.seaLife.hear(sound)){
+			if (sound.kind == SeaLife::Sound::BLOW) play("audio/blow.wav", sound.position, 0.9f * sound.volume, 1.0f, 45.0f);
+			else play("audio/splash.wav", sound.position, sound.volume, sound.volume < 0.5f ? 1.7f : 0.8f, 45.0f); // small ones are higher
+		}
 	}
 
 	void Game::updateDeliveries(float dt){

@@ -14,6 +14,8 @@
 #include "trees.h"
 #include "boat.h"
 #include "wake.h"
+#include "traffic.h"
+#include "sea_life.h"
 #include "waves.h"
 
 class DynamicSystem{
@@ -57,6 +59,9 @@ private:
     void drawBoat(bool reflected);
     void createWaterMesh();
     void drawCrates(bool reflected);
+    void drawTraffic(bool reflected);
+    void drawAnimals(bool reflected);
+    float isSunlit(glm::vec3 p) const; // 0 in the shadow of the mountains
 
 public:
     Camera& camera;
@@ -90,6 +95,11 @@ public:
     Shader boatShader{"shaders/boat_v.glsl", "shaders/boat_f.glsl"};
     Boat boat;
     Wake wake;
+    Traffic traffic;
+    Shader animalShader{"shaders/animal_v.glsl", "shaders/animal_f.glsl"}, sprayShader{"shaders/spray_v.glsl", "shaders/spray_f.glsl"};
+    SeaLife seaLife;
+    std::vector<glm::vec2> ships; // where the others are, for the animals
+    std::vector<Deliveries::Pier> piers; // around the player
     bool sailing = false;
     std::vector<glm::mat4> crates; // packages of the boat, see Deliveries::place
     float waveStrength = 1.0f;

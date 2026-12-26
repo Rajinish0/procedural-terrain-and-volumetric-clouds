@@ -55,7 +55,7 @@ TEST(PerlinTest, FBMisCorrect)
 TEST(TerrainTest, HasFjordsShoresAndMountains) {
     Perlin2d perlin(256, 8);
     const float SPACING = 9.0f;
-    int water = 0, shore = 0, mountains = 0, total = 0;
+    int water = 0, shore = 0, hills = 0, mountains = 0, total = 0;
     float highest = 0.0f, lowest = 0.0f;
     for (int i = -150; i < 150; ++i) {
         for (int j = -150; j < 150; ++j) {
@@ -64,6 +64,7 @@ TEST(TerrainTest, HasFjordsShoresAndMountains) {
             ++total;
             water += h < 5.0f;
             shore += h >= 5.0f && h < 18.0f;
+            hills += h >= 18.0f && h <= 45.0f;
             mountains += h > 45.0f;
             highest = std::max(highest, h);
             lowest = std::min(lowest, h);
@@ -71,7 +72,9 @@ TEST(TerrainTest, HasFjordsShoresAndMountains) {
     }
     EXPECT_GT(water, total / 8);
     EXPECT_GT(shore, total / 10);
-    EXPECT_GT(mountains, total / 6);
+    EXPECT_GT(mountains, total / 14);
+    EXPECT_LT(mountains, total / 6) << "too many mountains";
+    EXPECT_GT(hills, mountains);
     EXPECT_LE(highest, 128.0f);
     EXPECT_GT(highest, 100.0f);
     EXPECT_GT(lowest, -52.0f);

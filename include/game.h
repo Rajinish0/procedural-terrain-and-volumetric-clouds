@@ -110,6 +110,7 @@ namespace game {
         float startTime = 0.0f;
         void updateStart(float dt);
         void updateWeather(float dt);
+        void playSeaSounds();
         Sprite arrowSprite;
         Sprite circleSprite;
         Sprite targetSprite;

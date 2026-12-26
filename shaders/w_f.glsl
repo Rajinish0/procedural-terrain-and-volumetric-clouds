@@ -30,6 +30,50 @@ vec2 ripple(vec2 uv){
     return texture(normalMap, uv).rg * 2.0 - 1.0;
 }
 
+uniform vec4 ships[6];     // position and direction of the other boats, see Traffic::apply
+uniform vec4 shipSizes[6]; // half the length and the width, speed
+
+// foam behind the other boats, and the slope of the waves they make
+vec3 shipWakes(vec2 p){
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 6; ++i){
+        float speed = shipSizes[i].z;
+        if (speed < 0.3) continue;
+        vec2 v = p - ships[i].xy, bow = ships[i].zw, right = vec2(-bow.y, bow.x);
+        float back = shipSizes[i].x - dot(v, bow), side = dot(v, right), width = shipSizes[i].y; // from the bow
+        if (back < 0.0 || back > 95.0 || abs(side) > width + 0.36 * back) continue;
+        float strong = min(speed / 6.0, 1.2), stern = back - 2.0 * shipSizes[i].x;
+        // churned water behind the propeller
+        float d = side / (width * 0.75 + max(stern, 0.0) * 0.035);
+        sum.x += strong * exp(-d * d * 1.5) * smoothstep(-1.5, 0.5, stern) * exp(-max(stern, 0.0) / 22.0);
+        // two waves that run away from the bow
+        float gap = (abs(side) - width * 0.55 - back * 0.29) / (0.35 + back * 0.022);
+        float crest = strong * exp(-gap * gap) * exp(-back / 34.0);
+        sum.x += 0.42 * crest * smoothstep(0.0, 2.0, back);
+        sum.yz += right * sign(side) * crest * gap * 0.55;
+    }
+    return sum;
+}
+
+uniform vec4 rings[10]; // position, age and strength of splashes, see SeaLife::apply
+
+// foam where something fell into the water, and the slope of the waves that run away from there
+vec3 splashRings(vec2 p){
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 10; ++i){
+        float strength = rings[i].w, age = rings[i].z;
+        if (strength <= 0.0) continue;
+        vec2 v = p - rings[i].xy;
+        float d = length(v), size = 0.6 + 4.2 * strength, front = size * 0.6 + age * (1.6 + 1.4 * strength);
+        if (d > front + 3.0) continue;
+        float last = 4.0 + 6.0 * strength, fade = 1.0 - smoothstep(0.3, 1.0, age / last);
+        sum.x += fade * smoothstep(0.0, 0.25, age) * smoothstep(size * (1.15 + 0.12 * age), size * 0.35, d) * (0.35 + 0.75 * strength);
+        float gap = (d - front) / (0.35 + 0.5 * strength + 0.08 * age);
+        sum.yz += v / max(d, 0.01) * sin(gap * 3.0) * exp(-gap * gap * 0.6) * fade * (0.25 + 0.6 * strength) / (1.0 + 0.5 * age);
+    }
+    return sum;
+}
+
 // Every cell has a drop that falls somewhere in it and makes a ring
 vec2 rainRings(vec2 p){
     vec2 sum = vec2(0.0);
@@ -68,6 +112,9 @@ void main(){
         if (dist < 48.0) slope += rainRings(p) * 0.55 * min(rain * 2.0, 1.0) * smoothstep(48.0, 14.0, dist);
     }
     vec4 trail = wake(p);
+    vec3 others = shipWakes(p) + splashRings(p);
+    trail.g = max(trail.g, others.x);
+    trail.zw += others.yz * 0.25;
     vec2 swell = waveSlope(p, dist) + trail.zw * 1.6;
     // the pictures of the surroundings are shifted less by long waves, otherwise they would be torn apart
     vec2 distortion = slope - swell * 0.30 / (1.0 + dist * 0.02);
@@ -136,7 +183,7 @@ void main(){
     float depth = straight * abs(V.y);
     float bubbles = texture(noiseMap, p / 11.0 + moveFac * vec2(1.0, -1.0)).r * 0.6
                   + texture(noiseMap, p.yx / 4.3 + moveFac * vec2(-2.0, 1.0)).g * 0.4;
-    float shore = saturate(1.0 - depth / 2.4);
+    float shore = saturate(1.0 - depth / 2.4) * texture(refractionMap, screen).a; // 0 where an animal is
     float foam = smoothstep(0.60, 0.88, bubbles * 1.10 + shore * 0.32) * smoothstep(0.0, 0.35, shore);
     foam *= smoothstep(420.0, 120.0, dist);
     // foam behind the boat breaks up into patches while it disappears

@@ -5,16 +5,9 @@
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
 
 namespace {
     glm::vec2 cross2(glm::vec2 v){ return {-v.y, v.x}; } // to the right of v, seen from above
-}
-
-Boat::~Boat(){
-    if (!VAO) return;
-    glDeleteVertexArrays(1, &VAO);
-    glDeleteBuffers(1, &VBO);
 }
 
 void Boat::place(glm::vec2 p, float degrees){
@@ -179,70 +172,18 @@ void Boat::addLights(Lighting& lighting) const{
     lighting.beamStrength = searchlight ? 5.0f * on : 0.0f;
 }
 
-/*
-Right is +x, up +y, the bow looks to -z and the waterline is at y = 0.
-What the "color" means depends on the material, see boat_f.glsl.
-*/
 void Boat::createMesh(){
-    enum Material {PAINT, GLASS, LAMP, WOOD, FLAG, HULL, DECK, RUBBER};
-    struct Vertex{ glm::vec3 position, normal, color; float material; };
-    std::vector<Vertex> mesh;
     using V = glm::vec3;
+    constexpr float PAINT = ShapeMesh::PAINT, GLASS = ShapeMesh::GLASS, LAMP = ShapeMesh::LAMP, WOOD = ShapeMesh::WOOD, FLAG = ShapeMesh::FLAG,
+                    HULL = ShapeMesh::HULL, DECK = ShapeMesh::DECK, RUBBER = ShapeMesh::RUBBER, TRIM = ShapeMesh::TRIM;
     const V white(0.62f, 0.62f, 0.58f), red(0.36f, 0.035f, 0.022f), wood(0.17f, 0.080f, 0.032f), dark(0.035f, 0.038f, 0.042f),
             orange(0.80f, 0.17f, 0.02f), steel(0.30f, 0.31f, 0.32f), yellow(0.62f, 0.36f, 0.03f);
-
-    auto triangle = [&](V a, V b, V c, V color, float material){
-        const V n = glm::normalize(glm::cross(b - a, c - a));
-        for (V p : {a, b, c}) mesh.push_back({p, n, color, material});
-    };
-    auto quad = [&](V a, V b, V c, V d, V color, float material){
-        triangle(a, b, c, color, material);
-        triangle(a, c, d, color, material);
-    };
-    auto box = [&](V lo, V hi, V color, float material){
-        auto p = [&](int x, int y, int z){ return V(x ? hi.x : lo.x, y ? hi.y : lo.y, z ? hi.z : lo.z); };
-        quad(p(0,0,1), p(1,0,1), p(1,1,1), p(0,1,1), color, material);
-        quad(p(1,0,0), p(0,0,0), p(0,1,0), p(1,1,0), color, material);
-        quad(p(0,0,0), p(0,0,1), p(0,1,1), p(0,1,0), color, material);
-        quad(p(1,0,1), p(1,0,0), p(1,1,0), p(1,1,1), color, material);
-        quad(p(0,1,1), p(1,1,1), p(1,1,0), p(0,1,0), color, material);
-        quad(p(0,0,0), p(1,0,0), p(1,0,1), p(0,0,1), color, material);
-    };
-    // a smooth surface over a grid. at(u, v) with both from 0 to 1
-    auto surface = [&](int nu, int nv, auto at, auto colorAt, float material){
-        auto vertex = [&](int i, int j){
-            const float u = (float)i / nu, v = (float)j / nv, e = 1e-3f;
-            const V a = at(std::min(u + e, 1.0f), v) - at(std::max(u - e, 0.0f), v), b = at(u, std::min(v + e, 1.0f)) - at(u, std::max(v - e, 0.0f));
-            V n = glm::cross(a, b);
-            n = glm::length(n) > 1e-12f ? glm::normalize(n) : V(0.0f, 1.0f, 0.0f);
-            return Vertex{at(u, v), n, colorAt(u, v), material};
-        };
-        for (int i = 0; i < nu; ++i)
-            for (int j = 0; j < nv; ++j)
-                for (auto [x, y] : {std::pair(0, 0), {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}})
-                    mesh.push_back(vertex(i + x, j + y));
-    };
-    auto tube = [&](V a, V b, float r0, float r1, V color, float material, int sides = 8){
-        const V axis = glm::normalize(b - a), x = glm::normalize(glm::cross(axis, std::fabs(axis.y) > 0.9f ? X_AXIS : Y_AXIS)), y = glm::cross(axis, x);
-        surface(sides, 1, [&](float u, float v){
-            const float t = u * glm::two_pi<float>();
-            return glm::mix(a, b, v) + (x * std::cos(t) + y * std::sin(t)) * glm::mix(r0, r1, v);
-        }, [&](float, float){ return color; }, material);
-    };
-    auto ball = [&](V c, float r, V color, float material){
-        surface(10, 7, [&](float u, float v){
-            const float t = u * glm::two_pi<float>(), h = (v * 0.98f + 0.01f) * glm::pi<float>();
-            return c + r * V(std::sin(h) * std::cos(t), std::cos(h), std::sin(h) * std::sin(t));
-        }, [&](float, float){ return color; }, material);
-    };
-    auto ring = [&](V c, V x, V y, float r, float thick, V color, V stripes, float material){
-        const V axis = glm::cross(x, y);
-        surface(20, 8, [&](float u, float v){
-            const float t = u * glm::two_pi<float>(), s = v * glm::two_pi<float>();
-            const V out = x * std::cos(t) + y * std::sin(t);
-            return c + out * (r + thick * std::cos(s)) + axis * (thick * std::sin(s));
-        }, [&](float u, float){ return std::fmod(u * 4.0f, 1.0f) < 0.3f ? stripes : color; }, material);
-    };
+    auto quad    = [this](V a, V b, V c, V d, V color, float material){ mesh.quad(a, b, c, d, color, material); };
+    auto box     = [this](V lo, V hi, V color, float material){ mesh.box(lo, hi, color, material); };
+    auto surface = [this](int nu, int nv, auto at, auto colorAt, float material){ mesh.surface(nu, nv, at, colorAt, material); };
+    auto tube    = [this](V a, V b, float r0, float r1, V color, float material, int sides = 8){ mesh.tube(a, b, r0, r1, color, material, sides); };
+    auto ball    = [this](V center, float r, V color, float material){ mesh.ball(center, r, color, material); };
+    auto ring    = [this](V center, V x, V y, float r, float thick, V color, V stripes, float material){ mesh.ring(center, x, y, r, thick, color, stripes, material); };
 
     // --- hull. t goes from the stern to the bow
     auto width = [](float t){ // half of it, at the rail
@@ -294,8 +235,8 @@ void Boat::createMesh(){
         quad(c, d, h, g, white, PAINT);
         quad(b, c, g, f, white, PAINT);
         quad(d, a, e, h, white, PAINT);
-        box({-X - 0.14f, TOP, FRONT - 0.30f}, {X + 0.14f, TOP + 0.08f, BACK + 0.22f}, red, PAINT);
-        box({-X - 0.015f, FLOOR + 0.92f, FRONT + 0.06f}, {X + 0.015f, FLOOR + 1.00f, BACK + 0.015f}, red, PAINT); // a line around it
+        box({-X - 0.14f, TOP, FRONT - 0.30f}, {X + 0.14f, TOP + 0.08f, BACK + 0.22f}, red, TRIM);
+        box({-X - 0.015f, FLOOR + 0.92f, FRONT + 0.06f}, {X + 0.015f, FLOOR + 1.00f, BACK + 0.015f}, red, TRIM); // a line around it
 
         // a window with a frame. p is its lower left corner, seen from outside
         auto window = [&](V p, V right, V up){
@@ -377,28 +318,21 @@ void Boat::createMesh(){
     surface(12, 6, [&](float u, float v){ return V(-0.95f, 2.32f - v * 0.62f, 3.95f - v * 0.09f + u * 0.92f); },
             [](float u, float v){ return V(u, v, 0); }, FLAG);
 
-    vertexCount = (int)mesh.size();
-    glGenVertexArrays(1, &VAO);
-    glGenBuffers(1, &VBO);
-    glBindVertexArray(VAO);
-    glBindBuffer(GL_ARRAY_BUFFER, VBO);
-    glBufferData(GL_ARRAY_BUFFER, mesh.size() * sizeof(Vertex), mesh.data(), GL_STATIC_DRAW);
-    const int sizes[] = {3, 3, 3, 1};
-    const size_t offsets[] = {offsetof(Vertex, position), offsetof(Vertex, normal), offsetof(Vertex, color), offsetof(Vertex, material)};
-    for (int i = 0; i < 4; ++i){
-        glEnableVertexAttribArray(i);
-        glVertexAttribPointer(i, sizes[i], GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsets[i]);
-    }
-    glBindVertexArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    mesh.upload();
 }
 
 void Boat::draw(Shader& shader){
-    if (!placed) return;
-    if (!VAO) createMesh();
-    shader.setMatrix("model", getMatrix());
-    shader.setFloat("wind", glm::clamp(getSpeed() / MAX_SPEED, 0.0f, 1.0f));
-    glBindVertexArray(VAO);
-    glDrawArrays(GL_TRIANGLES, 0, vertexCount);
-    glBindVertexArray(0);
+    if (placed) drawAt(shader, getMatrix(), getSpeed() / MAX_SPEED, {0.60f, 0.60f, 0.57f}, {0.36f, 0.035f, 0.022f});
+}
+
+void Boat::drawAt(Shader& shader, const glm::mat4& matrix, float speed, glm::vec3 hull, glm::vec3 trim){
+    if (!mesh.isReady()) createMesh();
+    shader.setMatrix("model", matrix);
+    shader.setFloat("wind", glm::clamp(speed, 0.0f, 1.0f));
+    shader.setVec3("hullColor", hull);
+    shader.setVec3("trimColor", trim);
+    shader.setVec3("houseMin", {-0.80f, 0.30f, -0.95f});
+    shader.setVec3("houseMax", {0.80f, 2.56f, 1.05f});
+    shader.setVec3("lantern", {0.0f, 4.4f, 0.55f});
+    mesh.draw();
 }

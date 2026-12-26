@@ -7,6 +7,7 @@
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/gtx/quaternion.hpp>
 #include <vector>
+#include "shape_mesh.h"
 #include "camera.h"
 #include "chase_camera.h"
 #include "lighting.h"
@@ -26,9 +27,6 @@ public:
     struct Obstacle{ glm::vec2 a, b; float radius; };
 
     explicit Boat(float waterHeight) :waterHeight(waterHeight) {}
-    ~Boat();
-    Boat(const Boat&) = delete;
-    Boat& operator=(const Boat&) = delete;
 
     // heading in degrees, 0 looks towards -z and 90 towards +x, like Airplane::setHeading
     void place(glm::vec2 position, float heading);
@@ -49,6 +47,8 @@ public:
 
     // the shader has to be in use, with its matrices set
     void draw(Shader& shader);
+    // the same model somewhere else in other colors, see Traffic. speed: 0..1
+    void drawAt(Shader& shader, const glm::mat4& matrix, float speed, glm::vec3 hull, glm::vec3 trim);
 
     glm::vec3 getPos() const { return position; }
     glm::vec3 getDirection() const { return {std::sin(heading), 0.0f, -std::cos(heading)}; }
@@ -79,8 +79,7 @@ private:
 
     ChaseCamera chase;
     bool lightKeyDown = false;
-    GLuint VAO = 0, VBO = 0;
-    int vertexCount = 0;
+    ShapeMesh mesh;
 };
 
 #endif
