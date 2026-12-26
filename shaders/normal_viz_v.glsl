@@ -47,11 +47,11 @@ void main(){
     // vec3 v2 = vec3(aPos.x + 1, y2, aPos.z);
     // vec3 v3 = vec3(aPos.x, y3, aPos.z + 1);
 
-    vec4 info = texture(heightMap, texCoord);
-    float y = info.r * maxHeight;
+    float y = texture(heightMap, texCoord).r * maxHeight;
     // vec3 cp = cross(v3 - v1, v2 - v1);
     // cp = cp / length(cp);
-    vec3 cp = info.gba * 2.0 - 1.0;
+    vec2 slope = texture(normalMap, texCoord).rg * 2.0 - 1.0;
+    vec3 cp = vec3(slope.x, sqrt(max(1.0 - dot(slope, slope), 0.0)), slope.y);
 
     vs_out.normal = normalize(mat3(transpose(inverse(view * model))) * cp);
 

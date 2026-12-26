@@ -59,8 +59,10 @@ void ComputeShader::setUniformBlockBinding(const std::string& name, int bindingP
 	glUniformBlockBinding(shaderProg, name_idx, bindingPoint);
 }
 
-unsigned int ComputeShader::getLoc(const std::string& name) const{
-		return glGetUniformLocation(shaderProg, name.c_str());
+unsigned int ComputeShader::getLoc(const std::string& name) const {
+	const auto found = locations.find(name);
+	if (found != locations.end()) return found->second;
+	return locations[name] = glGetUniformLocation(shaderProg, name.c_str());
 }
 
 unsigned int ComputeShader::compileShader(GLenum type, std::string& sourceCode) {

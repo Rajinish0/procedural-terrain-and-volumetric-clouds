@@ -111,3 +111,13 @@ TEST(CameraTest, ViewMatrixDoesNotScale) {
         EXPECT_NEAR(glm::determinant(rotation), 1.0f, EPSILON);
     }
 }
+
+TEST(CameraTest, ProjectionFollowsTheWindow) {
+    Camera cam;
+    cam.setSize(800, 600);
+    const float normal = cam.getProj()[0][0], up = cam.getProj()[1][1];
+    EXPECT_NEAR(cam.getPixelSize(), 0.00138f, 0.00001f);
+    cam.setSize(1600, 600); // twice as wide shows more to the sides, and nothing is stretched
+    EXPECT_FLOAT_EQ(cam.getProj()[0][0], normal * 0.5f);
+    EXPECT_FLOAT_EQ(cam.getProj()[1][1], up);
+}

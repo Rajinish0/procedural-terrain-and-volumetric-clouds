@@ -1,4 +1,5 @@
-#include "Camera.h"
+#include "camera.h"
+#include "engine_consts.h"
 
 Camera::Camera(float sensitivity)
 	   :up(glm::vec3(0.0f, 1.0f, 0.0f)),
@@ -8,6 +9,12 @@ Camera::Camera(float sensitivity)
 		sensitivity(sensitivity)
 	{
 	updateDirection();
+	setSize(REngine::WIDTH, REngine::HEIGHT);
+}
+
+void Camera::setSize(int width, int height){
+	proj = glm::perspective(glm::radians(45.0f), (float)width / (float)height, REngine::NEAR_VIEW, REngine::FAR_VIEW);
+	pixelSize = 2.0f / (proj[1][1] * (float)height);
 }
 
 glm::vec3 Camera::getRight() {

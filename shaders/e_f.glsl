@@ -8,7 +8,7 @@ in vec2 lightCoord;
 in vec3 fragpos;
 flat in vec3 normalScale;
 
-uniform sampler2D heightMap;
+uniform sampler2D normalMap; // x and z * 0.5 + 0.5
 // how high the mountains rise around this point: 11 directions from sunrise to sunset as angles
 // (1 = straight up), and in the last channel how open the surroundings are
 uniform sampler2DArray lightMap;
@@ -21,7 +21,8 @@ uniform bool haze; // only for the reflection, the main image gets its haze in c
 out vec4 fragcol;
 
 void main(){
-    vec3 N = normalize((texture(heightMap, heightCoord).gba * 2.0 - 1.0) * normalScale);
+    vec2 slope = texture(normalMap, heightCoord).rg * 2.0 - 1.0;
+    vec3 N = normalize(vec3(slope.x, sqrt(max(1.0 - dot(slope, slope), 0.0)), slope.y) * normalScale);
     vec4 last = texture(lightMap, vec3(lightCoord, 2.0));
     float horizon = dot(texture(lightMap, vec3(lightCoord, 0.0)), horizonWeights[0])
                   + dot(texture(lightMap, vec3(lightCoord, 1.0)), horizonWeights[1])

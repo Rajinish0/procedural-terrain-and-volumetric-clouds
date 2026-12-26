@@ -7,7 +7,7 @@ uniform float time;
 uniform vec3 lampPos[3];
 uniform vec3 lampColor[3];
 
-const float PIXEL = 0.00138; // size of a pixel at the distance 1
+uniform float pixelSize; // at the distance 1
 const vec2 CORNERS[6] = vec2[](vec2(-1, 0), vec2(1, 0), vec2(1, 1), vec2(-1, 0), vec2(1, 1), vec2(-1, 1));
 
 vec3 random(uint n){

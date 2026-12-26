@@ -41,3 +41,38 @@ TEST_F(FrameBufferTest, ClearColorChange) {
 
     fb.unBind();
 }
+
+TEST_F(FrameBufferTest, ChangesItsSize) {
+    FrameBuffer fb(64, 48), other(10, 10);
+    auto widthOf = [](unsigned int texture) {
+        int w = 0;
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
+        return w;
+    };
+    EXPECT_EQ(widthOf(fb.textureId), 64);
+    fb.resize(131, 77); // odd sizes happen while the border of the window is dragged
+    EXPECT_EQ(fb.getWidth(), 131);
+    EXPECT_EQ(fb.getHeight(), 77);
+    EXPECT_EQ(widthOf(fb.textureId), 131);
+    EXPECT_EQ(widthOf(fb.depthTextureId), 131);
+
+    fb.setClearColor(glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
+    fb.Bind();
+    EXPECT_EQ(glCheckFramebufferStatus(GL_FRAMEBUFFER), GL_FRAMEBUFFER_COMPLETE);
+    int viewport[4];
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    EXPECT_EQ(viewport[2], 131);
+    EXPECT_EQ(viewport[3], 77);
+
+    // the copy reaches the last corner
+    other.resize(131, 77);
+    fb.copyTo(other);
+    glBindFramebuffer(GL_FRAMEBUFFER, other.FBO);
+    float color[4] = {};
+    glReadPixels(130, 76, 1, 1, GL_RGBA, GL_FLOAT, color);
+    EXPECT_FLOAT_EQ(color[0], 1.0f);
+    EXPECT_FLOAT_EQ(color[1], 0.0f);
+    fb.unBind();
+    EXPECT_EQ(glGetError(), (GLenum)GL_NO_ERROR);
+}

@@ -61,7 +61,7 @@ void main(){
 
     float dist = distance(p, camPos);
     if (dist > 40.0) return;
-    float size = max(0.030 + 0.035 * fract(seed.z * 57.0), dist * PIXEL * 1.8);
+    float size = max(0.030 + 0.035 * fract(seed.z * 57.0), dist * pixelSize * 1.8);
     vec3 right = vec3(view[0][0], view[1][0], view[2][0]);
     gl_Position = proj * view * vec4(p + right * side.x * size + vec3(0.0, side.y * size * 1.3, 0.0), 1.0);
     alpha = 0.95 * smoothstep(40.0, 12.0, dist);

@@ -6,7 +6,7 @@
 #include <glm/gtc/type_ptr.hpp>
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/gtx/quaternion.hpp>
-#include "debug.h"
+#include "engine_consts.h"
 
 /* 
 This is not fully general yet, see the thesis:
@@ -67,6 +67,12 @@ public:
         totalTorque += torque;
     }
 
+    // the torque for this change of the angular velocity, amount is per second
+    void turnTowards(glm::vec3 spin, float amount){
+        const glm::mat3 rot = glm::toMat3(orient);
+        applyTorque(rot * glm::inverse(inverseInertiaTensor) * glm::transpose(rot) * (spin - angularVel) * amount);
+    }
+
     glm::vec3 getPos() const{
         return pos;
     }
@@ -77,6 +83,21 @@ public:
 
     glm::vec3 getDirection() const{
         return orient * glm::vec3(0.0f, 0.0f, -1.0f);
+    }
+
+    void setLinearVel(glm::vec3 vel){
+        linearVel = vel;
+    }
+
+    // radians, positive when it leans to the left
+    float getBank() const{
+        glm::vec3 right = orient * X_AXIS, up = orient * Y_AXIS;
+        return std::atan2(right.y, up.y);
+    }
+
+    // radians, positive when the nose is above the horizon
+    float getClimb() const{
+        return std::asin(glm::clamp(getDirection().y, -1.0f, 1.0f));
     }
 
     glm::vec3 getLocalLinVel() const {

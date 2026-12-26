@@ -3,12 +3,7 @@
 CloudSystem::CloudSystem(Camera& camera,
     ComputeShader& computeShader,
     glm::vec3 boundingRectDims,
-    float nearPlane,
-    float farPlane,
     float cloudHeight,
-    glm::mat4 proj,
-    glm::vec3 sunDirection,
-    FrameBuffer& bgFBO,
     float densityThreshold ,
     float scale            ,
     float weatherScale     ,
@@ -18,21 +13,14 @@ CloudSystem::CloudSystem(Camera& camera,
     )
     :camera(camera), computeShader(computeShader), cloudHeight(cloudHeight),
     densityThreshold(densityThreshold), scale(scale), weatherScale(weatherScale),
-    higherScale(higherScale), sigma(sigma), hg(hg), fbo(bgFBO), boundingRectDims(boundingRectDims)
+    higherScale(higherScale), sigma(sigma), hg(hg), boundingRectDims(boundingRectDims)
     {
     generateNoise();
 
-    // the clouds are marched at half resolution and upscaled in the composite pass
-    compT      = createTarget(REngine::WIDTH, REngine::HEIGHT, GL_RGBA8);
-    cloudT     = createTarget(REngine::WIDTH/2, REngine::HEIGHT/2, GL_RGBA16F);
-    cloudDistT = createTarget(REngine::WIDTH/2, REngine::HEIGHT/2, GL_R32F);
-    fogT       = createTarget(REngine::WIDTH/2, REngine::HEIGHT/2, GL_RGBA16F);
-
     for (ComputeShader* s : {&computeShader, &compositeShader}){
         s->use();
-        s->setFloat("near", nearPlane);
-        s->setFloat("far", farPlane);
-        s->setMatrix("invProjMat", glm::inverse(proj));
+        s->setFloat("near", REngine::NEAR_VIEW);
+        s->setFloat("far", REngine::FAR_VIEW);
         s->setInt("sceneTexture", 1);
         s->setInt("depthTexture", 2);
         s->setInt("texture_clouds", 3);
@@ -46,8 +34,21 @@ CloudSystem::CloudSystem(Camera& camera,
     compositeShader.setInt("fogTexture", 9);
     }
 
+// the clouds are marched at half resolution and upscaled in the composite pass
+void CloudSystem::resize(glm::ivec2 size){
+    if (size == this->size) return;
+    this->size = size;
+    halfSize = (size + 1) / 2;
+    for (GLuint* id : {&compT, &cloudT, &cloudDistT, &fogT}) glDeleteTextures(1, id);
+    compT      = createTarget(size, GL_RGBA8);
+    cloudT     = createTarget(halfSize, GL_RGBA16F);
+    cloudDistT = createTarget(halfSize, GL_R32F);
+    fogT       = createTarget(halfSize, GL_RGBA16F);
+}
+
 void CloudSystem::setSharedUniforms(ComputeShader& shader){
     shader.use();
+    shader.setMatrix("invProjMat", glm::inverse(camera.getProj()));
     shader.setMatrix("invViewMat", glm::inverse(camera.getView()));
     shader.setVec3("camPos", camera.position);
     shader.setFloat("cloudBottom", cloudHeight - boundingRectDims.y / 2.0f);
@@ -81,23 +82,24 @@ void CloudSystem::setLighting(const Lighting& lighting){
     }
 }
 
-void CloudSystem::setAirplaneShadow(GLuint texture, const glm::mat4& matrix, float size, float start, bool onWater){
-    planeShadowSize = size;
+void CloudSystem::setVehicleShadow(const VehicleShadow& shadow, float start, bool onWater){
+    planeShadowSize = shadow.getSize();
     planeShadowStart = start;
     planeShadowOnWater = onWater;
-    planeShadowT = texture;
-    planeShadowMat = matrix;
+    planeShadowT = shadow.getTexture();
+    planeShadowMat = shadow.getMatrix();
 }
 
-void CloudSystem::update(FrameBuffer& fbo){
+void CloudSystem::update(const FrameBuffer& scene){
+    resize({scene.getWidth(), scene.getHeight()});
     glDisable(GL_BLEND);
 
     auto bind = [](int unit, GLenum target, GLuint id){
         glActiveTexture(GL_TEXTURE0 + unit);
         glBindTexture(target, id);
     };
-    bind(1, GL_TEXTURE_2D, fbo.textureId);
-    bind(2, GL_TEXTURE_2D, fbo.depthTextureId);
+    bind(1, GL_TEXTURE_2D, scene.textureId);
+    bind(2, GL_TEXTURE_2D, scene.depthTextureId);
     bind(3, GL_TEXTURE_3D, shapeTextureId);
     bind(4, GL_TEXTURE_2D, weatherTextureId);
     bind(5, GL_TEXTURE_3D, detailTextureId);
@@ -106,8 +108,8 @@ void CloudSystem::update(FrameBuffer& fbo){
     bind(8, GL_TEXTURE_2D, planeShadowT);
     bind(9, GL_TEXTURE_2D, fogT);
 
-    auto dispatch = [](unsigned int width, unsigned int height){
-        glDispatchCompute((width + 15) / 16, (height + 15) / 16, 1);
+    auto dispatch = [](glm::ivec2 size){
+        glDispatchCompute((size.x + 15) / 16, (size.y + 15) / 16, 1);
         glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
     };
 
@@ -115,7 +117,7 @@ void CloudSystem::update(FrameBuffer& fbo){
     glBindImageTexture(0, cloudT, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
     glBindImageTexture(1, cloudDistT, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
     glBindImageTexture(2, fogT, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
-    dispatch(REngine::WIDTH/2, REngine::HEIGHT/2);
+    dispatch(halfSize);
 
     setSharedUniforms(compositeShader);
     compositeShader.setMatrix("planeShadowMat", planeShadowMat);
@@ -123,7 +125,7 @@ void CloudSystem::update(FrameBuffer& fbo){
     compositeShader.setFloat("planeShadowStart", planeShadowStart);
     compositeShader.setBool("planeShadowOnWater", planeShadowOnWater);
     glBindImageTexture(0, compT, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
-    dispatch(REngine::WIDTH, REngine::HEIGHT);
+    dispatch(size);
 }
 
 
@@ -186,7 +188,7 @@ void CloudSystem::generateNoise(){
     glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 }
 
-GLuint CloudSystem::createTarget(int width, int height, GLenum format){
+GLuint CloudSystem::createTarget(glm::ivec2 size, GLenum format){
     GLuint id;
     glGenTextures(1, &id);
     glBindTexture(GL_TEXTURE_2D, id);
@@ -194,7 +196,7 @@ GLuint CloudSystem::createTarget(int width, int height, GLenum format){
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexStorage2D(GL_TEXTURE_2D, 1, format, width, height);
+    glTexStorage2D(GL_TEXTURE_2D, 1, format, size.x, size.y);
     glBindTexture(GL_TEXTURE_2D, 0);
     return id;
 }

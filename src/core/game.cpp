@@ -17,19 +17,10 @@ namespace game {
 				std::bind(&Game::onDrop, this)
 			);
 
-			/*maybe i should define these in the params too*/
-			// glm::mat4 local(1.0f);
-			// local = glm::translate(local, glm::vec3(30.0f/2, 30.0f/2, 0.0f));
-			// local = glm::rotate(local, glm::radians(180.0f), Z_AXIS);
-			// local = glm::translate(local, glm::vec3(-30.0f/2, -30.0f/2, 0.0f));
-			// local = glm::scale(local, glm::vec3(30.0f));
-			// arrowSprite.setLocalTransform(local);
 			arrowSprite.setSize(30.0f);
 			//should be set in the way s.t the arrow is pointing to the right
 			arrowSprite.setRotation(glm::radians(180.0f));
 
-			// local = glm::scale(glm::mat4(1.0f), glm::vec3(100.0f));
-			// circleSprite.setLocalTransform(local);
 			circleSprite.setSize(100.0f);
 
 			targetSprite.setSize(10.0f);
@@ -124,6 +115,14 @@ namespace game {
 			volume *= (world.isSailing() ? 1.0f : 0.4f) / (1.0f + distance * distance);
 			if (audio && volume > 0.02f) audio->playOnce(file, volume, pitch);
 		};
+		// the floats of the airplane, all the time while they glide over the water
+		const float rushing = !world.isSailing() && !starting ? params->airplane.floats.getRushing() * brightness : 0.0f;
+		if (audio && !glidePlaying && rushing > 0.0f){
+			audio->play2D("audio/glide.wav", true);
+			glidePlaying = true;
+		}
+		if (audio && glidePlaying) audio->setLoop("audio/glide.wav", 0.9f * rushing, 0.75f + 0.40f * rushing);
+
 		Traffic::Horn horn;
 		while (world.traffic.hear(horn)) play("audio/horn.wav", horn.position, 0.9f, horn.pitch, 110.0f);
 		SeaLife::Sound sound;
@@ -227,8 +226,8 @@ namespace game {
 			params->airplane.setEngineSound(0.25f + 0.35f * power, 0.40f + 0.22f * power);
 		}
 		else if (starting) params->airplane.setEngineSound(0.0f, 0.4f);
-		else if (params->airplane.isFloating() && params->airplane.realistic){
-			const float power = std::min(params->airplane.getEngine() * 2.0f, 1.0f);
+		else if (params->airplane.isFloating() && params->airplane.flight.realistic){
+			const float power = std::min(params->airplane.flight.getEngine() * 2.0f, 1.0f);
 			params->airplane.setEngineSound(0.3f + 0.7f * power, 0.55f + 0.45f * power);
 		}
 		else params->airplane.setEngineSound(1.0f, 1.0f);
@@ -273,134 +272,67 @@ namespace game {
 		params->cloudSystem.setLighting(lighting);
 		if (lighting.flash > 0.0f) params->cloudSystem.setBolt(weather.getBolt());
 
+		const glm::ivec2 scene = glm::max(glm::ivec2(glm::vec2(windowSize) * resolution + 0.5f), glm::ivec2(16));
+		fbo.resize(scene.x, scene.y);
 		params->terrainSystem.draw(fbo);
-
-		// fbo.BindWithoutClear();
-		// spriteShader.use();
-
-		const glm::vec3 player = params->terrainSystem.getPlayerPos();
-		glm::vec2 airplanePos = glm::vec2(player.x, player.z);
-
-		glm::vec2 diff = (glm::vec2(pointer.x, pointer.z) - airplanePos);
-		float dist     = glm::length(diff);
-		glm::vec2 dir  = diff / std::max(dist, 0.001f);
-		
-		// glm::vec3 localVel = params->airplane.getLocalLinVel();
-		glm::vec3 currentDir = params->terrainSystem.getPlayerDirection();
-		float currentTheta = std::atan2(currentDir.z, currentDir.x);
-		// float theta = std::atan2(-dir.y, dir.x);
-
-		// std::cout << glm::degrees(currentTheta) 
-		//     << std::endl;
-
-		// // glm::mat4 view = glm::translate(glm::mat4(1.0f), 
-		//                     // glm::vec3(0.0f, 0.3f, -1.0f));
-		// glm::mat4 view(1.0f);
-		// spriteShader.setMatrix("view", view );
-		// // spriteShader.setMatrix("view", glm::mat4(1.0f));
-		// // // glm::vec3 pos = params->camera.position + params->camera.direction*3.0f 
-		// //                 // + params->camera.getUp();
-		// glm::vec3 pos = glm::vec3(0.0f, -0.3f, -1.0f);
-		// glm::mat4 model(1.0f);
-		// model = glm::translate(model, pos);
-		// model = glm::rotate(model, theta, glm::vec3(0.0f, 1.0f, 0.0f));
-		// spriteShader.setMatrix("model", model);
-		// arrowSprite.draw(spriteShader);
-
-		// pos = glm::vec3(0.0f, 0.3f, -1.0f);
-		// model = glm::translate(glm::mat4(1.0), pos);
-		// model = glm::rotate(model, currentTheta, Y_AXIS);
-		// spriteShader.setMatrix("model", model);
-		// arrowSprite.draw(spriteShader);
-		// fbo.unBind();
-
-		params->cloudSystem.setAirplaneShadow(params->terrainSystem.getShadowTexture(),
-											  params->terrainSystem.getShadowMatrix(),
-											  params->terrainSystem.getShadowSize(), sailing ? 4.5f : 2.8f, sailing);
+		params->cloudSystem.setVehicleShadow(params->terrainSystem.getShadow(), sailing ? 4.5f : 2.8f, sailing);
 		params->cloudSystem.update(fbo);
+
+		// the scene can have fewer pixels than the window
+		glViewport(0, 0, windowSize.x, windowSize.y);
 		screenShader.use();
 		screenShader.setFloat("fade", glm::smoothstep(0.0f, 1.0f, brightness));
 		params->cloudSystem.draw(screenShader);
 		params->terrainSystem.drawRain(fbo.depthTextureId, glm::smoothstep(0.0f, 1.0f, brightness));
 
-		if (brightness < 1.0f) return; // switching between airplane and boat
+		if (brightness >= 1.0f) drawHud(textShader, spriteShader, lighting.night); // not while switching between airplane and boat
+	}
 
+	void Game::drawHud(Shader &textShader, Shader &spriteShader, float night){
 		glDisable(GL_DEPTH_TEST);
 		glEnable(GL_BLEND);
 		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-		glm::vec2 p = {params->airplane.getPos().x,
-					   params->airplane.getPos().z};
-		std::ostringstream T;
 
-		T.precision(4);
-		T << '(' << p.x << ',' << p.y
-		 << ')';
-		
-		// std::cout << glm::length2(p - targetCoords) << std::endl;
-		if (hasTarget && !sailing && glm::length2(p - targetCoords) < params->distThresholdSqr ){
-			params->textRenderer.renderText(textShader, 
-				/*text*/
-				"DROP HERE"
-				, 
-				/*x, y TO DO: use global params*/
-				400.0f, 20.0f,
-				/* scale*/
-			funcs::remap(std::sin(
-				glfwGetTime()*2.0f
-			), -1., 1., 0.9, 1.)
-
-			, glm::mix(params->coordsTextColor, glm::vec3(0.62f, 0.74f, 0.90f), lighting.night), 
-			TextRenderer::CENTER
-			);
-
-			// if (params->airplane.dropped())
-			//     targetCoords = funcs::genRandomCoords2d();
-		}
-		// else
-		//     params->textRenderer.renderText(textShader, 
-		//         T.str()
-		//         , 0.0f, 20.0f,
-		//     1.0f
-		//     , params->coordsTextColor, 
-		//     TextRenderer::TOP_LEFT
-		//     );
-			
-
-		// std::ostringstream T2;
-		// T2 << '(' << targetCoords.x << ',' << targetCoords.y 
-		//   << ')';
-		// params->textRenderer.renderText(textShader, 
-		// 	T2.str(),
-		// 	0.0f, 600.0f,
-		// 	1.0f, params->tCoordsTextColor, 
-		// 	TextRenderer::BOTTOM_LEFT
-		// );
-
-
-
+		// It is always 600 units high, so it grows with the window
+		const float height = 600.0f, width = height * (float)windowSize.x / (float)windowSize.y;
+		const glm::mat4 proj = glm::ortho(0.0f, width, height, 0.0f, -1.0f, 1.0f);
+		textShader.use();
+		textShader.setMatrix("proj", proj);
 		spriteShader.use();
-		spriteShader.setFloat("night", lighting.night);
-		glm::vec3 pos = glm::vec3(700.0f, 500.0f, 0.0f);
-		params->spriteRenderer.draw(circleSprite, spriteShader, pos);
+		spriteShader.setMatrix("proj", proj);
+		spriteShader.setFloat("night", night);
 
-		if (hasTarget){
-			for (glm::vec2 dot : route.dots(airplanePos, 50.0f, 440.0f)){
-				const glm::vec2 offset = (dot - airplanePos) / 10.0f;
-				if (glm::length(offset) > 11.0f) // the arrow is there
-					params->spriteRenderer.draw(routeSprite, spriteShader, glm::vec3(glm::vec2(750.0f, 550.0f) + offset, 0.0f),
-												0.0f, SpriteRenderer::CENTER);
-			}
-		}
+		const glm::vec3 pos = params->terrainSystem.getPlayerPos();
+		const glm::vec2 player(pos.x, pos.z), way = glm::vec2(pointer.x, pointer.z) - player;
+		const float distance = glm::length(way);
 
-		pos = glm::vec3(735.0f, 535.0f, 0.0f); 
-		params->spriteRenderer.draw(arrowSprite, spriteShader, pos, currentTheta);
+		if (hasTarget && !params->terrainSystem.isSailing() && glm::length2(player - targetCoords) < params->distThresholdSqr)
+			params->textRenderer.renderText(textShader, "DROP HERE", width * 0.5f, 20.0f,
+				funcs::remap(std::sin(glfwGetTime()*2.0f), -1., 1., 0.9, 1.),
+				glm::mix(params->coordsTextColor, glm::vec3(0.62f, 0.74f, 0.90f), night), TextRenderer::CENTER);
 
-		pos = glm::vec3(glm::vec2(750.0f, 550.0f) + dir * std::min(dist/10.0f, 45.0f),
-		 0.0f);
+		// --- the compass at the bottom on the right
+		const glm::vec2 center(width - 50.0f, height - 50.0f);
+		auto draw = [&](Sprite& sprite, glm::vec2 offset, float rotation = 0.0f){
+			params->spriteRenderer.draw(sprite, spriteShader, glm::vec3(center + offset, 0.0f), rotation, SpriteRenderer::CENTER);
+		};
+		draw(circleSprite, glm::vec2(0.0f));
 		if (hasTarget)
-			params->spriteRenderer.draw(targetSprite, spriteShader, pos, 0.0f, 
-										SpriteRenderer::CENTER);
+			for (glm::vec2 dot : route.dots(player, 50.0f, 440.0f)){
+				const glm::vec2 offset = (dot - player) / 10.0f;
+				if (glm::length(offset) > 11.0f) draw(routeSprite, offset); // the arrow is there
+			}
+		const glm::vec3 direction = params->terrainSystem.getPlayerDirection();
+		draw(arrowSprite, glm::vec2(0.0f), std::atan2(direction.z, direction.x));
+		if (hasTarget) draw(targetSprite, way / std::max(distance, 0.001f) * std::min(distance / 10.0f, 45.0f));
+	}
 
+	void Game::setWindowSize(glm::ivec2 size){
+		if (size == windowSize) return;
+		windowSize = size;
+		params->camera.setSize(size.x, size.y);
+		// the clouds take the most time, and they need more for every pixel
+		resolution = std::min(std::sqrt(MAX_PIXELS / (float)(size.x * size.y)), 1.0f);
 	}
 
 	void Game::onDrop(){
@@ -419,15 +351,11 @@ namespace game {
 		if (ImGui::SliderFloat("Rain (R)", &rain, 0.0f, 1.0f)) weather.set(rain);
 		ImGui::Checkbox("Weather Changes", &weather.changing);
 		ImGui::Checkbox("Lightning", &weather.lightning);
+		ImGui::SliderFloat("Resolution", &resolution, 0.25f, 1.0f);
 		ImGui::SliderFloat("Fog", &fog, 0.0f, 3.0f);
 		ImGui::SliderFloat("Northern Lights", &aurora, 0.0f, 2.0f);
 		ImGui::Checkbox("Show Target Village", &showTarget);
 		ImGui::SliderFloat("Minutes per Day", &clock.minutesPerDay, 1.0f, 60.0f);
-		// ImGui::ColorEdit3("Text Color", &params->coordsTextColor[0]);
-		// ImGui::ColorEdit3("Target Text Color", &params->tCoordsTextColor[0]);
-	}
-
-	Game::~Game(){
 	}
 
 }

@@ -84,11 +84,11 @@ void main(){
     if (px.x >= size.x || px.y >= size.y) return;
 
     // the farthest of the 4 covered pixels, so clouds reach right up to a ridge
-    ivec2 full = px * 2;
-    float depth = max(max(texelFetch(depthTexture, full, 0).r, texelFetch(depthTexture, full + ivec2(1, 0), 0).r),
-                  max(texelFetch(depthTexture, full + ivec2(0, 1), 0).r, texelFetch(depthTexture, full + ivec2(1, 1), 0).r));
+    ivec2 fullSize = textureSize(depthTexture, 0), a0 = px * 2, a1 = min(a0 + 1, fullSize - 1);
+    float depth = max(max(texelFetch(depthTexture, a0, 0).r, texelFetch(depthTexture, ivec2(a1.x, a0.y), 0).r),
+                  max(texelFetch(depthTexture, ivec2(a0.x, a1.y), 0).r, texelFetch(depthTexture, a1, 0).r));
 
-    vec2 ndc = (vec2(px) + 0.5) / vec2(size) * 2.0 - 1.0;
+    vec2 ndc = (vec2(px) + 0.5) * 2.0 / vec2(fullSize) * 2.0 - 1.0;
     vec4 view = invProjMat * vec4(ndc, depth * 2.0 - 1.0, 1.0);
     view.xyz /= view.w;
     float sceneDist = depth < 1.0 ? length(view.xyz) : NO_HIT;

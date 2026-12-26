@@ -11,6 +11,8 @@
 #include "engine_consts.h"
 #include "framebuffer.h"
 #include "lighting.h"
+#include "plane.h"
+#include "vehicle_shadow.h"
 #include "weather.h"
 
 #include "imgui.h"
@@ -23,12 +25,7 @@ public:
     CloudSystem(Camera& camera,
                 ComputeShader& computeShader,
                 glm::vec3 boundingRectDims,
-                float nearPlane,
-                float farPlane,
                 float cloudHeight,
-                glm::mat4 proj,
-                glm::vec3 sunDirection,
-                FrameBuffer& bgFBO,
                 float densityThreshold = REngine::DENSITY_THRESHOLD,
                 float scale            = REngine::SCALE,
                 float weatherScale     = REngine::WEATHER_SCALE,
@@ -37,15 +34,15 @@ public:
                 float hg               = REngine::HG
                 );
 
-    void update(FrameBuffer& fbo);
+    // the clouds, the fog and the sky for this scene, in the same size
+    void update(const FrameBuffer& scene);
 
     void draw(Shader& shader);
 
     void setLighting(const Lighting& lighting);
 
-    // see DynamicSystem::getShadowTexture
-    // size is half the width of the area, start how far behind the middle the shadow begins
-    void setAirplaneShadow(GLuint texture, const glm::mat4& matrix, float size, float start, bool onWater);
+    // start is how far behind the middle of the vehicle its shadow begins
+    void setVehicleShadow(const VehicleShadow& shadow, float start, bool onWater);
 
     // see Weather::getBolt
     void setBolt(const std::vector<Weather::Segment>& bolt);
@@ -55,7 +52,9 @@ public:
     void addConfigParamsToImgui();
 
 private:
-    unsigned int compT, cloudT, cloudDistT, fogT;
+    GLuint compT = 0, cloudT = 0, cloudDistT = 0, fogT = 0;
+    glm::ivec2 size = glm::ivec2(0), halfSize = glm::ivec2(0);
+    void resize(glm::ivec2 size);
     float planeShadowSize = REngine::PLANE_SHADOW_SIZE, planeShadowStart = 2.8f;
     bool planeShadowOnWater = false;
     float storm = 0.0f;
@@ -67,7 +66,6 @@ private:
     float densityThreshold,
           scale, weatherScale,
           higherScale, sigma, hg;
-    FrameBuffer& fbo;
     GLuint weatherTextureId,
            detailTextureId,
            shapeTextureId;
@@ -77,7 +75,7 @@ private:
 
     // fills the three noise textures with shaders/cloud_noise.glsl
     void generateNoise();
-    static GLuint createTarget(int width, int height, GLenum format);
+    static GLuint createTarget(glm::ivec2 size, GLenum format);
     void setSharedUniforms(ComputeShader& shader);
 };
 

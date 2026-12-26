@@ -36,7 +36,7 @@ void main(){
 
     // Most of them are thinner than a pixel. Then they are drawn wider and fainter instead.
     // The closest ones are out of focus
-    float pixel = dist * PIXEL;
+    float pixel = dist * pixelSize;
     float real = 0.0022 + 0.0028 * size;
     float width = max(real, pixel * 1.1) + 0.0035 * smoothstep(3.0, 0.8, dist);
     q += normalize(cross(streak, p) + 1e-5) * side.x * width;

@@ -1,0 +1,119 @@
+#include "floats.h"
+#include "waves.h"
+
+void Floats::update(float dt){
+    sinceWater += dt;
+    rushing *= std::exp(-4.0f * dt); // touch makes it louder again
+}
+
+bool Floats::isNear(const RigidBody& body) const{
+    const glm::vec3 pos = body.getPos();
+    return water.depth && std::fabs(pos.y - water.height) < 3.0f && water.depth({pos.x, pos.z}) > 0.0f;
+}
+
+bool Floats::splashed(Splash& splash){
+    if (splashes.empty()) return false;
+    splash = splashes.back();
+    splashes.pop_back();
+    return true;
+}
+
+glm::vec3 Floats::touch(const RigidBody& body, glm::vec3 rudders, float dt, glm::vec3& acc, glm::vec3 spin){
+    if (!isNear(body)){
+        contact = 0.0f;
+        return spin;
+    }
+    const glm::vec3 pos = body.getPos(), linearVel = body.getLinearVel(), nose = body.getDirection();
+    const glm::vec2 here(pos.x, pos.z), ahead = glm::normalize(glm::vec2(nose.x, nose.z) + 1e-5f), right(-ahead.y, ahead.x);
+    auto wave = [&](glm::vec2 p){ return Waves::height(p, water.time, water.waves); };
+    const float front = wave(here + ahead * 1.1f), back = wave(here - ahead * 1.1f), starboard = wave(here + right * 0.6f), port = wave(here - right * 0.6f);
+
+    const float deep = water.height + 0.25f * (front + back + starboard + port) - (pos.y - KEEL);
+    contact = glm::clamp(deep / 0.08f, 0.0f, 1.0f);
+    skim = glm::clamp((deep + 0.10f) / 0.16f, 0.0f, 1.0f);
+
+    const glm::vec2 velocity(linearVel.x, linearVel.z);
+    const float forwards = glm::dot(velocity, ahead), sideways = glm::dot(velocity, right), speed = std::fabs(forwards);
+    const float gliding = glm::smoothstep(8.0f, 18.0f, speed);
+
+    // the harder it comes down, the more water is thrown out during the next moments
+    const float hit = contact > 0.0f ? glm::clamp(0.12f * (-linearVel.y - 0.3f), 0.0f, 1.0f) : 0.0f;
+    if (contact > 0.0f && sinceWater > 0.5f) splashes.push_back({{pos.x, water.height, pos.z}, linearVel, hit, true, {}, 0.0f});
+    impact = std::max(impact * std::exp(-2.2f * dt), hit);
+    if (const float strength = skim * glm::smoothstep(3.0f, 15.0f, speed) * (0.6f + impact); strength > 0.01f){
+        // slow floats push the water away with the bow, fast ones only touch it up to the step in the middle
+        const glm::vec2 middle = here + ahead * glm::mix(0.95f, 0.10f, gliding);
+        for (float side : {-1.0f, 1.0f})
+            for (float edge : {-1.0f, 1.0f}){
+                const glm::vec2 p = middle + right * (0.5f * side + 0.14f * edge), out = right * edge;
+                splashes.push_back({{p.x, water.height + 0.03f, p.y}, linearVel, strength * (edge == side ? 1.0f : 0.35f), false, {out.x, 0.0f, out.y}, dt});
+            }
+    }
+    // it starts at once and fades out slower, so that it doesn't stutter while the plane jumps over the waves
+    const float rush = skim * glm::smoothstep(1.5f, 20.0f, speed + 0.6f * std::fabs(sideways)) * (0.75f + 0.25f * contact) * (1.0f + 0.6f * impact);
+    if (rush > rushing) rushing += (std::min(rush, 1.0f) - rushing) * (1.0f - std::exp(-18.0f * dt));
+    if (splashes.size() > 64) splashes.erase(splashes.begin(), splashes.end() - 64);
+    if (contact <= 0.0f) return spin;
+    sinceWater = 0.0f;
+
+    // --- up and down
+    acc.y += REngine::GRAVITY * deep / DRAFT * (1.0f + gliding) + 300.0f * std::max(deep - 0.25f, 0.0f);
+    acc.y -= linearVel.y * (linearVel.y < 0.0f ? 14.0f : 8.0f) * contact;
+
+    // --- the floats only want to go forwards
+    const glm::vec2 drag = ahead * (forwards * glm::mix(0.30f, 0.10f, gliding)) + right * (sideways * 2.5f);
+    acc -= glm::vec3(drag.x, 0.0f, drag.y) * contact;
+
+    // --- A and D move the small rudders in the water, the wings can't bank here
+    const float steering = glm::clamp(rudders.y + rudders.z, -1.0f, 1.0f);
+    const float turn = steering * glm::radians(38.0f) * glm::clamp(0.35f + speed / 8.0f, 0.0f, 1.0f) * glm::mix(1.0f, 0.4f, gliding);
+    const float elevator = rudders.x * glm::smoothstep(4.0f, 16.0f, speed);
+    const float wantedPitch = std::max((front - back) / 2.2f * (1.0f - gliding) + 0.02f + 0.05f * gliding
+                                       + 0.07f * glm::smoothstep(3.0f, 8.0f, speed) * glm::smoothstep(16.0f, 9.0f, speed) + elevator * 0.13f, -0.03f);
+    const float wantedBank = (starboard - port) / 1.2f * (1.0f - gliding) - 0.004f * turn * speed;
+    const glm::vec3 onWater = glm::normalize(glm::cross(nose, Y_AXIS)) * ((wantedPitch - body.getClimb()) * 4.0f)
+                            - nose * ((wantedBank - body.getBank()) * 5.0f) + Y_AXIS * turn;
+    return glm::mix(spin, onWater, contact);
+}
+
+void Floats::stayAfloat(RigidBody& body) const{
+    if (contact <= 0.0f) return;
+    glm::vec3 pos = body.getPos(), linearVel = body.getLinearVel();
+    const float lowest = water.height + KEEL - 0.40f;
+    if (pos.y < lowest){
+        pos.y += std::min(lowest - pos.y, 0.25f);
+        linearVel.y = std::max(linearVel.y, 0.0f);
+    }
+
+    const glm::vec3 nose = body.getDirection();
+    const glm::vec2 ahead = glm::normalize(glm::vec2(nose.x, nose.z) + 1e-5f), right(-ahead.y, ahead.x);
+    auto pushBack = [&](glm::vec2 normal, float depth){
+        pos.x += normal.x * depth;
+        pos.z += normal.y * depth;
+        const float into = linearVel.x * normal.x + linearVel.z * normal.y;
+        if (into < 0.0f) linearVel -= glm::vec3(normal.x, 0.0f, normal.y) * into;
+    };
+    const glm::vec2 points[] = {{0.5f, 1.4f}, {-0.5f, 1.4f}, {0.5f, -0.9f}, {-0.5f, -0.9f}, {2.4f, 0.45f}, {-2.4f, 0.45f}, {1.3f, 0.45f}, {-1.3f, 0.45f}, {0.0f, 0.3f}};
+    for (int i = 0; i < 9; ++i){
+        const glm::vec2 offset = right * points[i].x + ahead * points[i].y;
+        if (i < 4){ // the wings can be above the beach
+            const glm::vec2 p = glm::vec2(pos.x, pos.z) + offset;
+            const float missing = DRAFT + 0.12f - water.depth(p), r = 1.0f;
+            if (missing > 0.0f){
+                const glm::vec2 deeper = glm::vec2(water.depth(p + glm::vec2(r, 0.0f)) - water.depth(p - glm::vec2(r, 0.0f)),
+                                                   water.depth(p + glm::vec2(0.0f, r)) - water.depth(p - glm::vec2(0.0f, r))) / (2.0f * r);
+                const float slope = glm::length(deeper);
+                if (slope > 1e-4f) pushBack(deeper / slope, std::min(missing / std::max(slope, 0.2f), 0.5f));
+            }
+        }
+        for (const Boat::Obstacle& o : water.obstacles){
+            const glm::vec2 p = glm::vec2(pos.x, pos.z) + offset, line = o.b - o.a;
+            const float t = glm::clamp(glm::dot(p - o.a, line) / std::max(glm::dot(line, line), 1e-4f), 0.0f, 1.0f);
+            const glm::vec2 away = p - (o.a + line * t);
+            const float distance = glm::length(away), closest = o.radius + 0.35f;
+            if (distance < closest && distance > 1e-4f) pushBack(away / distance, std::min(closest - distance, 0.5f));
+        }
+    }
+    body.setPos(pos);
+    body.setLinearVel(linearVel);
+}

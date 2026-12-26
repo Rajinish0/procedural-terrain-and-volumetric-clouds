@@ -58,6 +58,9 @@ namespace game {
         void update(float dt);
         void draw(Shader &textShader, Shader &screenShader, Shader &spriteShader);
 
+        // in pixels, not empty
+        void setWindowSize(glm::ivec2 size);
+
         void addConfigParamsToImgui();
 
         void onDrop();
@@ -70,8 +73,6 @@ namespace game {
 
         DayCycle clock;
         Weather weather;
-
-        ~Game();
 
     private:
     /*
@@ -106,7 +107,7 @@ namespace game {
         enum Switching {NOT, LEAVING, ARRIVING} switching = NOT;
         float brightness = 1.0f, darkTime = 0.0f;
         void updateSwitching(float dt);
-        bool starting = false, rainKeyDown = false, rainPlaying = false;
+        bool starting = false, rainKeyDown = false, rainPlaying = false, glidePlaying = false;
         float startTime = 0.0f;
         void updateStart(float dt);
         void updateWeather(float dt);
@@ -115,7 +116,12 @@ namespace game {
         Sprite circleSprite;
         Sprite targetSprite;
         Sprite routeSprite; // one dot of the way to the target
-        FrameBuffer fbo;
+
+        void drawHud(Shader &textShader, Shader &spriteShader, float night);
+        glm::ivec2 windowSize = glm::ivec2(REngine::WIDTH, REngine::HEIGHT);
+        static constexpr float MAX_PIXELS = 800.0f * 600.0f * 1.5f; // larger windows start with a lower resolution
+        float resolution = 1.0f; // of the scene, compared to the window
+        FrameBuffer fbo; // the scene without clouds and sky
     };
 };
 

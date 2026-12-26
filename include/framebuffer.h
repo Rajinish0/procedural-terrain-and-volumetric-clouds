@@ -2,74 +2,65 @@
 #define FRAME_BUFFER_H
 
 #include <glad/glad.h>
-#include <GLFW/glfw3.h>
+#include <glm/glm.hpp>
 #include <iostream>
-#include "shader.h"
-#include "plane.h"
+#include "engine_consts.h"
 
+// A picture with colors and depth that can be drawn to
 class FrameBuffer{
-private:
-    bool isReady = false;
-    Plane plane;
-    // glm::vec4 clearColor = glm::vec4(0.86f, 0.82f, 0.78f, 1.0f);
-    glm::vec4 clearColor = glm::vec4(glm::vec3(0.1f), 1.0f);
-
 public:
-    unsigned int FBO, RBO, textureId, depthTextureId;
+    unsigned int FBO, textureId, depthTextureId;
 
-    FrameBuffer(){
+    FrameBuffer(int width = REngine::WIDTH, int height = REngine::HEIGHT){
         glGenFramebuffers(1, &FBO);
-        glGenRenderbuffers(1, &RBO);
+        glGenTextures(1, &textureId);
+        glGenTextures(1, &depthTextureId);
+        for (unsigned int id : {textureId, depthTextureId}){
+            glBindTexture(GL_TEXTURE_2D, id);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        resize(width, height);
 
         glBindFramebuffer(GL_FRAMEBUFFER, FBO);
-
-        glGenTextures(1, &textureId);
-        glBindTexture(GL_TEXTURE_2D, textureId);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, 800, 600, 0, GL_RGBA, GL_FLOAT, NULL);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
-        glBindTexture(GL_TEXTURE_2D, 0);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, textureId, 0);
-
-        glGenTextures(1, &depthTextureId);
-        glBindTexture(GL_TEXTURE_2D, depthTextureId);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, 800, 600, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glBindTexture(GL_TEXTURE_2D, 0);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depthTextureId, 0);
-
-        // glBindRenderbuffer(GL_RENDERBUFFER, RBO);
-        // glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, 800, 600);
-        // glBindRenderbuffer(GL_RENDERBUFFER, 0);
-
-        // glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, RBO);
-
-        // glGenTextures(1, &depthTextureId);
-        // glBindTexture(GL_TEXTURE_2D, depthTextureId);
-
-        if(glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
             std::cerr << "ERROR::FRAMEBUFFER:: Framebuffer is not complete!" << std::endl;
-        else 
-            isReady = true;
-
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
 
+    ~FrameBuffer(){
+        glDeleteFramebuffers(1, &FBO);
+        glDeleteTextures(1, &textureId);
+        glDeleteTextures(1, &depthTextureId);
+    }
+    FrameBuffer(const FrameBuffer&) = delete;
+    FrameBuffer& operator=(const FrameBuffer&) = delete;
+
+    // forgets the picture, unless it already has this size
+    void resize(int width, int height){
+        if (width == this->width && height == this->height) return;
+        this->width = width;
+        this->height = height;
+        glBindTexture(GL_TEXTURE_2D, textureId);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
+        glBindTexture(GL_TEXTURE_2D, depthTextureId);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, width, height, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+    int getWidth() const { return width; }
+    int getHeight() const { return height; }
+
+    // draws to all of it from now on, and clears it
     void Bind() const{
         glBindFramebuffer(GL_FRAMEBUFFER, FBO);
-		glEnable(GL_DEPTH_TEST);
-		glClearColor(clearColor.r, clearColor.g, clearColor.b, clearColor.a);
-        // glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    }
-
-
-    void BindWithoutClear() const {
-        glBindFramebuffer(GL_FRAMEBUFFER, FBO);
+        glViewport(0, 0, width, height);
+        glEnable(GL_DEPTH_TEST);
+        glClearColor(clearColor.r, clearColor.g, clearColor.b, clearColor.a);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     }
 
     void unBind() const{
@@ -80,25 +71,18 @@ public:
     void copyTo(const FrameBuffer& target) const{
         glBindFramebuffer(GL_READ_FRAMEBUFFER, FBO);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.FBO);
-        glBlitFramebuffer(0, 0, 800, 600, 0, 0, 800, 600,
+        glBlitFramebuffer(0, 0, width, height, 0, 0, target.width, target.height,
                           GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
         glBindFramebuffer(GL_FRAMEBUFFER, FBO);
-    }
-
-    void draw(Shader& shader) {
-        // glDisable(GL_DEPTH_TEST);
-        glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, depthTextureId);
-        shader.setInt("depthTexture", 1);
-        plane.draw(shader, textureId);
-        // glEnable(GL_DEPTH_TEST);
     }
 
     void setClearColor(glm::vec4 color){
         this->clearColor = color;
     }
 
-
+private:
+    int width = 0, height = 0;
+    glm::vec4 clearColor = glm::vec4(glm::vec3(0.1f), 1.0f);
 };
 
 #endif

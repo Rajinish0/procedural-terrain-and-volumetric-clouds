@@ -126,96 +126,48 @@ _chunkData generateChunkData(int size, glm::vec2 center = glm::vec2(0.0f)){
 }
 
 
-FLOAT_VEC generateHeightData(int size, glm::vec2 center = glm::vec2(0.0f)){
-	Perlin2d perlin;
-	FLOAT_VEC v(size * size);
-
-	/*
-	 TO DO:
-		create a padded mesh s.t the edges are only used for normal calculation
-		the normals should be passed via a texture to the shader
-		FLOAT_VEC normal_vecs(size * size);
-
-		this should help remove the line b/w the chunks
-	*/
-
-	// FLOAT_VEC normals(size * size);
-	float tlX = (size - 1)/-2.0f;
-	float tlY = (size - 1)/2.0f;
-	float x, y;
-	float scale = 10.0f/chunkSize;
-	float bsz = 10.0f / (float) (size - 1);
-	float startx = -10.0f / 2.0f;
-	float starty = 10.0f / 2.0f;
-	for (unsigned int i =0; i < size; ++i){
-		for (unsigned int j =0; j < size; ++j){
-			// float xx = startx + bsz * j;
-			// float yy = starty - bsz * i;
-			// float cxx = (center.x / chunkSize) * 10.0f;
-			// float cyy = (center.y / chunkSize) * 10.0f;
-			x = (center.x + tlX + (float)j) * scale;
-			y = (center.y + tlY - (float)i) * scale;
-			float p = perlin.perlin(x, y) ;
-			// glm::vec3 v1 (i, p, j);
-			// glm::vec3 v2 (i + 1, )
-			// // std::cout << p << std::endl;
-			v[funcs::flatten(i, j, size)] = p;
-		}
+PackedChunk::PackedChunk(_chunkData&& data) : horizons(std::move(data.horizons)){
+	heights.reserve(data.heights_and_normals.size());
+	normals.reserve(data.heights_and_normals.size());
+	for (const glm::vec4& v : data.heights_and_normals){
+		heights.push_back((glm::int16)std::lround(glm::clamp(v.x, -1.0f, 1.0f) * 32767.0f));
+		normals.push_back(glm::u16vec2(glm::vec2(v.y, v.w) * 65535.0f + 0.5f));
 	}
-
-	return v;
-}
-
-void requestHeightData(UI size, glm::vec2 center, std::function<void(FLOAT_VEC)> callback){
-	/*
-	TO DO:
-		change generateHeightData to generateChunkData
-	*/
-	std::thread([=](){
-		FLOAT_VEC v = generateHeightData(size, center);
-		callback(v);
-	}
-	).detach();
 }
 
 BS::thread_pool pool;
 
-void requestChunkData(int size, glm::vec2 center, std::function<void(_chunkData)> callback){
-	// std::thread([=](){
-	//     _chunkData data = generateChunkData(size, center);
-	//     callback(data);
-	// }
-	// ).detach();
-
+void requestChunkData(int size, glm::vec2 center, std::function<void(PackedChunk)> callback){
 	pool.submit_task([=](){
-		_chunkData data = generateChunkData(size, center);
-		callback(data);
+		callback(PackedChunk(generateChunkData(size, center)));
 	});
 }
 
 HeightMapWrapper::HeightMapWrapper(int size, glm::vec2 center)
 :size(size), center(center), pending(std::make_shared<Pending>()){
-	glGenTextures(1, &texture);
+	glGenTextures(1, &heightTexture);
+	glGenTextures(1, &normalTexture);
 	glGenTextures(1, &lightTexture);
-	requestChunkData(size, center, [p = pending](_chunkData d){
+	requestChunkData(size, center, [p = pending](PackedChunk d){
 		p->data = std::move(d);
 		p->done = true;
 	});
 }
 
 void HeightMapWrapper::makeReady(){
-	auto upload = [](GLuint id, GLint internalFormat, int size, GLenum format, GLenum type, const void* data){
+	auto upload = [this](GLuint id, GLint internalFormat, GLenum format, GLenum type, const void* data, bool mipmaps){
 		glBindTexture(GL_TEXTURE_2D, id);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 		glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, size, size, 0, format, type, data);
-		glGenerateMipmap(GL_TEXTURE_2D);
+		if (mipmaps) glGenerateMipmap(GL_TEXTURE_2D);
 	};
-	const _chunkData& d = pending->data;
+	const PackedChunk& d = pending->data;
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-	upload(texture, GL_RGBA32F, size, GL_RGBA, GL_FLOAT, d.heights_and_normals.data());
+	upload(heightTexture, GL_R16_SNORM, GL_RED, GL_SHORT, d.heights.data(), false);
+	upload(normalTexture, GL_RG16, GL_RG, GL_UNSIGNED_SHORT, d.normals.data(), true);
 
 	glBindTexture(GL_TEXTURE_2D_ARRAY, lightTexture);
 	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
@@ -243,21 +195,22 @@ bool HeightMapWrapper::ready(){
 
 void HeightMapWrapper::bind(){
 	glActiveTexture(GL_TEXTURE1);
-	glBindTexture(GL_TEXTURE_2D, texture);
+	glBindTexture(GL_TEXTURE_2D, heightTexture);
+	glActiveTexture(GL_TEXTURE9);
+	glBindTexture(GL_TEXTURE_2D, normalTexture);
 	glActiveTexture(GL_TEXTURE2);
 	glBindTexture(GL_TEXTURE_2D_ARRAY, lightTexture);
 }
 
 HeightMapWrapper::~HeightMapWrapper(){
-	glDeleteTextures(1, &texture);
+	glDeleteTextures(1, &heightTexture);
+	glDeleteTextures(1, &normalTexture);
 	glDeleteTextures(1, &lightTexture);
 }
 
 EndlessTerrain::EndlessTerrain(Camera& player, int size, float scale)
-		:player(player), size(size), chunkSize(size - 1), scale(scale), history(400)
+		:player(player), size(size), chunkSize(size - 1), scale(scale), history(CACHED_CHUNKS)
 	{
-		proj = glm::perspective(glm::radians(45.0f), (float)REngine::WIDTH / REngine::HEIGHT,
-								REngine::NEAR_VIEW, REngine::FAR_VIEW);
 		for (int step : LOD_STEPS)
 			LODMeshes.push_back(funcs::genPlane2(size, step));
 
@@ -270,8 +223,6 @@ EndlessTerrain::EndlessTerrain(Camera& player, int size, float scale)
 			return a.x*a.x + a.y*a.y < b.x*b.x + b.y*b.y;
 		});
 	}
-
-void EndlessTerrain::update(){}
 
 bool boxInFrustum(const glm::mat4& viewProj, glm::vec3 lo, glm::vec3 hi){
 	glm::mat4 rows = glm::transpose(viewProj);
@@ -291,13 +242,14 @@ void EndlessTerrain::draw(Shader& shader, int lodBias){
 	int y = std::floor(player.position.z / scale + 0.5f);
 
 	glm::vec3 dir = player.direction;
-	glm::mat4 viewProj = proj * player.getView();
+	glm::mat4 viewProj = player.getProj() * player.getView();
 	int uploads = 0;
 	complete = true;
 
 	shader.use();
 	shader.setInt("heightMap", 1);
 	shader.setInt("lightMap", 2);
+	shader.setInt("normalMap", 9);
 
 	for (glm::ivec2 offset : offsets){
 		int ni = y + offset.y,

@@ -9,6 +9,7 @@
 #define Z_AXIS glm::vec3(0.0f, 0.0f, 1.0f)
 
 namespace REngine{
+    // of the window at the start
     constexpr unsigned int WIDTH       = 800U;
     constexpr unsigned int HEIGHT      = 600U;
     constexpr float MAX_TERRAIN_HEIGHT = 128.0f;

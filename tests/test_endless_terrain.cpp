@@ -95,3 +95,29 @@ TEST(TerrainGenerationTest, AdjacentChunksAlignVertically) {
     }
 }
 
+// 16 bits per number have to be enough for the picture
+TEST_F(EndlessTerrainTest, PackedChunksLookTheSame) {
+    float height = 0.0f, angle = 0.0f, lowest = 1.0f;
+    for (glm::vec2 center : {glm::vec2(480.0f, -720.0f), glm::vec2(-2400.0f, 1200.0f), glm::vec2(7200.0f, 4800.0f)}){
+        _chunkData chunk = generateChunkData(SIZE, center);
+        const VEC4_VEC original = chunk.heights_and_normals;
+        const PackedChunk packed(std::move(chunk));
+        ASSERT_EQ(packed.heights.size(), original.size());
+        ASSERT_EQ(packed.normals.size(), original.size());
+        EXPECT_EQ(packed.horizons.size(), 3u * LIGHT_SIZE * LIGHT_SIZE);
+        for (size_t i = 0; i < original.size(); ++i) {
+            const glm::vec4& v = original[i];
+            height = std::max(height, std::fabs(packed.heights[i] / 32767.0f - v.x) * REngine::MAX_TERRAIN_HEIGHT);
+            lowest = std::min(lowest, v.x);
+            const glm::vec3 n = glm::normalize(glm::vec3(v.y, v.z, v.w) * 2.0f - 1.0f);
+            const glm::vec2 s = glm::vec2(packed.normals[i]) / 65535.0f * 2.0f - 1.0f;
+            const glm::vec3 m = glm::normalize(glm::vec3(s.x, std::sqrt(std::max(1.0f - glm::dot(s, s), 0.0f)), s.y));
+            angle = std::max(angle, glm::length(n - m));
+            ASSERT_GT(n.y, 0.0f);
+        }
+    }
+    EXPECT_LT(height, 0.005f);
+    EXPECT_LT(angle, glm::radians(0.2f));
+    EXPECT_GT(lowest, -1.0f);
+    printf("largest error: height %.4f units, slope %.4f degrees\n", height, glm::degrees(angle));
+}

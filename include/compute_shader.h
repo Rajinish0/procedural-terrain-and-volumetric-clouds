@@ -1,4 +1,5 @@
 #pragma once
+#include <unordered_map>
 #include <iostream>
 #include <fstream>
 #include <sstream>
@@ -13,6 +14,7 @@ class ComputeShader {
 
 private:
 	unsigned int shaderProg;
+	mutable std::unordered_map<std::string, int> locations; // of the uniforms, the driver takes longer to find them
 
 public :
 	

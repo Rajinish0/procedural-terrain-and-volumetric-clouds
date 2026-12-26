@@ -134,12 +134,12 @@ TEST_F(AirplaneTest, RealisticStallsAndRecovers) {
     bool stalled = false;
     for (int i = 0; i < 480; ++i) {
         fly(airplane, 1.0f / 60.0f, 1.0f, 0.0f, -1.0f);
-        stalled |= airplane.isStalling();
+        stalled |= airplane.flight.isStalling();
         ASSERT_LT(std::fabs(airplane.getClimb()), glm::radians(REngine::MAX_CLIMB_ANGLE + 1.0f));
     }
     EXPECT_TRUE(stalled);
     fly(airplane, 5.0f, 0.0f, 0.0f, 1.0f);
-    EXPECT_FALSE(airplane.isStalling());
+    EXPECT_FALSE(airplane.flight.isStalling());
     EXPECT_GT(glm::length(airplane.getLinearVel()), 20.0f);
 }
 
@@ -270,12 +270,12 @@ TEST_F(AirplaneTest, LightsAreOnTheRightSidesAndOnlyOnAtNight) {
 namespace {
     const float SEA = 5.0f;
     void addWater(Airplane& airplane, std::function<float(glm::vec2)> depth = [](glm::vec2){ return 30.0f; }){
-        airplane.water.height = SEA;
-        airplane.water.depth = depth;
+        airplane.floats.water.height = SEA;
+        airplane.floats.water.depth = depth;
     }
     void sail(Airplane& airplane, float seconds, float pitch, float roll, float throttle, float fps = 60.0f){
         for (int i = 0; i < (int)(seconds * fps); ++i){
-            airplane.water.time += 1.0f / fps;
+            airplane.floats.water.time += 1.0f / fps;
             airplane.steer(pitch, roll, 0.0f, throttle);
             airplane.update(1.0f / fps);
         }
@@ -291,7 +291,7 @@ namespace {
 TEST_F(AirplaneTest, LandsOnTheWaterAndFloats) {
     for (bool realistic : {true, false}) {
         Airplane airplane = createAirplane();
-        airplane.realistic = realistic;
+        airplane.flight.realistic = realistic;
         addWater(airplane);
         if (!realistic) airplane.setPos({0.0f, SEA + 1.0f, 0.0f});
         else land(airplane);
@@ -299,7 +299,7 @@ TEST_F(AirplaneTest, LandsOnTheWaterAndFloats) {
         ASSERT_TRUE(airplane.isFloating()) << "realistic " << realistic;
         for (int i = 0; i < 600; ++i) {
             sail(airplane, 1.0f / 60.0f, 0.0f, 0.0f, 0.0f);
-            ASSERT_NEAR(airplane.getPos().y, SEA + Airplane::KEEL - Airplane::DRAFT, 0.35f);
+            ASSERT_NEAR(airplane.getPos().y, SEA + Floats::KEEL - Floats::DRAFT, 0.35f);
             ASSERT_LT(std::fabs(airplane.getBank()), 0.12f);
             ASSERT_LT(std::fabs(airplane.getClimb()), 0.16f);
         }
@@ -330,7 +330,7 @@ TEST_F(AirplaneTest, TakesOffFromTheWater) {
 
 TEST_F(AirplaneTest, OriginalFlightAlsoLeavesTheWater) {
     Airplane airplane = createAirplane();
-    airplane.realistic = false;
+    airplane.flight.realistic = false;
     addWater(airplane);
     airplane.setPos({0.0f, SEA + 1.0f, 0.0f});
     sail(airplane, 5.0f, 0.0f, 0.0f, 0.0f);
@@ -363,10 +363,10 @@ TEST_F(AirplaneTest, HardLandingStaysOnTheSurface) {
     int landings = 0;
     for (int i = 0; i < 20 * 60; ++i) {
         sail(airplane, 1.0f / 60.0f, i < 300 ? -1.0f : 0.0f, 0.0f, -1.0f);
-        ASSERT_GT(airplane.getPos().y, SEA + Airplane::KEEL - 0.8f) << i;
+        ASSERT_GT(airplane.getPos().y, SEA + Floats::KEEL - 0.8f) << i;
         ASSERT_TRUE(std::isfinite(airplane.getPos().y));
-        Airplane::Splash s;
-        while (airplane.splashed(s)) landings += s.landing;
+        Floats::Splash s;
+        while (airplane.floats.splashed(s)) landings += s.landing;
     }
     EXPECT_GE(landings, 2);
     EXPECT_LE(landings, 8); // it doesn't hop around for long
@@ -378,8 +378,8 @@ TEST_F(AirplaneTest, FloatsThrowTheWaterOutToBothSides) {
     addWater(airplane);
     land(airplane);
     sail(airplane, 60.0f, 0.0f, 0.0f, 0.0f); // until it stands
-    Airplane::Splash s;
-    while (airplane.splashed(s)) {}
+    Floats::Splash s;
+    while (airplane.floats.splashed(s)) {}
 
     // how much water, and how much more of it on the right than on the left
     auto spray = [&](float seconds, float engine) {
@@ -387,7 +387,7 @@ TEST_F(AirplaneTest, FloatsThrowTheWaterOutToBothSides) {
         for (int i = 0; i < seconds * 60.0f; ++i) {
             sail(airplane, 1.0f / 60.0f, 0.0f, 0.0f, engine);
             const glm::vec3 nose = airplane.getDirection(), right = glm::normalize(glm::cross(nose, glm::vec3(0.0f, 1.0f, 0.0f)));
-            while (airplane.splashed(s)) {
+            while (airplane.floats.splashed(s)) {
                 if (s.landing) continue;
                 EXPECT_NEAR(glm::length(s.out), 1.0f, 0.01f);
                 EXPECT_LT(glm::distance(s.position, airplane.getPos()), 2.0f);
@@ -415,7 +415,7 @@ TEST_F(AirplaneTest, StopsAtTheBeachAndAtPiers) {
     addWater(other);
     land(other);
     const float z = other.getPos().z;
-    other.water.obstacles = {{{-20.0f, z - 12.0f}, {20.0f, z - 12.0f}, 1.0f}};
+    other.floats.water.obstacles = {{{-20.0f, z - 12.0f}, {20.0f, z - 12.0f}, 1.0f}};
     sail(other, 0.5f, 0.0f, 0.0f, 1.0f);
     sail(other, 15.0f, 0.0f, 0.0f, 0.0f);
     EXPECT_GT(other.getPos().z, z - 12.0f + 2.0f);
@@ -438,10 +438,10 @@ TEST_F(AirplaneTest, HandsPackagesOverOnTheWater) {
 TEST_F(AirplaneTest, CanStandPerfectlyStill) {
     for (bool realistic : {true, false}) {
         Airplane airplane = createAirplane(); // has no speed yet
-        airplane.realistic = realistic;
+        airplane.flight.realistic = realistic;
         addWater(airplane);
-        airplane.water.waves = 0.0f;
-        airplane.setPos({0.0f, SEA + Airplane::KEEL - Airplane::DRAFT, 0.0f});
+        airplane.floats.water.waves = 0.0f;
+        airplane.setPos({0.0f, SEA + Floats::KEEL - Floats::DRAFT, 0.0f});
         airplane.crewed = false;
         for (int i = 0; i < 60; ++i) sail(airplane, 5.0f, 0.0f, 0.0f, 0.0f);
         ASSERT_TRUE(std::isfinite(glm::length(airplane.getPos()))) << "realistic " << realistic;
@@ -454,6 +454,35 @@ TEST_F(AirplaneTest, CanStandPerfectlyStill) {
     }
 }
 
+TEST_F(AirplaneTest, WaterRushesAsLongAsItGlides) {
+    for (float fps : {30.0f, 120.0f}) {
+        Airplane airplane = createAirplane();
+        addWater(airplane);
+        EXPECT_EQ(airplane.floats.getRushing(), 0.0f);
+        land(airplane);
+        sail(airplane, 3.0f, 0.0f, 0.0f, -1.0f, fps);
+        const float still = airplane.floats.getRushing();
+        EXPECT_LT(still, 0.1f);
+        // full throttle, the water keeps it down
+        float quietest = 1.0f, loudest = 0.0f;
+        for (int i = 0; i < (int)(12.0f * fps); ++i) {
+            sail(airplane, 1.01f / fps, 0.0f, 0.0f, 1.0f, fps);
+            const float v = glm::length(airplane.getLinearVel());
+            ASSERT_GE(airplane.floats.getRushing(), 0.0f);
+            ASSERT_LE(airplane.floats.getRushing(), 1.0f);
+            if (v < 13.0f || airplane.floats.sinceTouch() > 0.1f) continue; // it fades as soon as it takes off
+            if (loudest > 0.0f || airplane.floats.getRushing() > 0.4f) quietest = std::min(quietest, airplane.floats.getRushing());
+            loudest = std::max(loudest, airplane.floats.getRushing());
+        }
+        EXPECT_GT(loudest, 0.6f) << fps;
+        EXPECT_GT(quietest, 0.2f) << fps; // no gaps between the waves
+        // nothing left in the air
+        airplane.setPos({0.0f, SEA + 40.0f, 0.0f});
+        sail(airplane, 1.5f, 0.0f, 0.0f, 1.0f, fps);
+        EXPECT_LT(airplane.floats.getRushing(), 0.01f);
+    }
+}
+
 TEST_F(AirplaneTest, WaitsOnTheWaterWithoutCrew) {
     Airplane airplane = createAirplane();
     addWater(airplane);
@@ -461,7 +490,7 @@ TEST_F(AirplaneTest, WaitsOnTheWaterWithoutCrew) {
     sail(airplane, 1.0f, 0.0f, 0.0f, 1.0f);
     airplane.crewed = false;
     sail(airplane, 30.0f, 0.0f, 0.0f, 0.0f);
-    EXPECT_LT(airplane.getEngine(), 0.01f);
+    EXPECT_LT(airplane.flight.getEngine(), 0.01f);
     const glm::vec3 p = airplane.getPos();
     sail(airplane, 20.0f, 0.0f, 0.0f, 0.0f);
     EXPECT_LT(glm::distance(p, airplane.getPos()), 1.0f);

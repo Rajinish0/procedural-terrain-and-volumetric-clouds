@@ -35,6 +35,14 @@ public:
 	glm::vec3 getUp();
 	glm::vec3 getFront();
 	glm::mat4 getView();
+
+	// of the picture in pixels, for the projection
+	void setSize(int width, int height);
+	const glm::mat4& getProj() const { return proj; }
+	float getPixelSize() const { return pixelSize; } // at the distance 1
 	Camera(float sensitivity = 0.1f);
 
+private:
+	glm::mat4 proj;
+	float pixelSize;
 };

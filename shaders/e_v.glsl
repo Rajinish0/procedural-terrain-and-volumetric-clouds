@@ -9,7 +9,7 @@ uniform mat4 view;
 uniform mat4 model;
 uniform vec4 planeNorm;
 
-uniform sampler2D heightMap; // height, normal * 0.5 + 0.5
+uniform sampler2D heightMap;
 uniform float maxHeight;
 
 const float SKIRT_DEPTH = 6.0;
