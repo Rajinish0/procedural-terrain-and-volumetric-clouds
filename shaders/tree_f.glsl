@@ -2,17 +2,24 @@
 
 #include "common.glsl"
 #include "village.glsl"
+#include "foliage.glsl"
 
 in vec3 world;
 in vec3 normal;
 in float light;
+in vec3 look;
 flat in vec2 colorSeed;
 flat in float sunlit;
+flat in float change_;
+in float low;
+flat in vec3 across;
 
 uniform sampler2D noiseMap;
+uniform sampler2D pictureNormal; // both are multiplied with the alpha of this one
+uniform sampler2D pictureLook;   // light, brightness, color, trunk
 uniform vec3 camPos;
 uniform int kind; // Forest::Kind
-uniform bool detailed;
+uniform bool picture;
 uniform bool haze; // only for the reflection
 
 out vec4 fragcol;
@@ -20,34 +27,56 @@ out vec4 fragcol;
 void main(){
     vec3 toFrag = world - camPos;
     float dist = length(toFrag);
-    vec3 V = -toFrag / dist, N = normalize(normal);
-    bool trunk = light < 0.0;
+    vec3 V = -toFrag / dist, N;
+    float open, bright, color;
+    bool trunk;
 
-    // small bunches of leaves or needles
-    vec4 bunch = texture(noiseMap, (world.xz + world.y * vec2(0.83, -0.71)) / (kind == 0 ? 3.1 : 3.6) + colorSeed);
-
-    if (detailed && !trunk && abs(dot(N, V)) < (bunch.g - 0.36) * (kind == 0 ? 1.0 : 1.7)) discard; // no smooth outlines
+    if (picture){
+        // a little sharper than usual, otherwise the leaves melt into one smooth ball
+        vec4 n = texture(pictureNormal, look.xy, -0.9);
+        if (n.a < 0.40) discard;
+        vec4 l = texture(pictureLook, look.xy, -0.9) / n.a;
+        N = n.xyz / n.a * 2.0 - 1.0;
+        N.xz = vec2(across.x * N.x - across.y * N.z, across.y * N.x + across.x * N.z);
+        open = saturate(0.6 + (l.x - 0.6) * 1.25); bright = max(0.55 + (l.y - 0.55) * 1.5, 0.0); color = l.z;
+        trunk = l.w > 0.5;
+    }
+    else {
+        vec3 flat_ = cross(dFdx(world), dFdy(world));
+        Foliage f = foliageAt(look, kind, abs(dot(normalize(flat_ + 1e-12), V)));
+        if (!f.there) discard;
+        N = normal;
+        open = light; bright = f.bright; color = f.color;
+        trunk = look.z < 0.5;
+    }
+    N = normalize(N);
+    // the model dissolves while the picture appears
+    float dither = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+    if (picture ? dither > change_ : dither < change_) discard;
 
     vec3 albedo;
-    if (kind == 0) albedo = mix(vec3(0.020, 0.043, 0.020), vec3(0.046, 0.076, 0.024), colorSeed.x);
+    if (kind == 0) albedo = mix(vec3(0.021, 0.046, 0.022), vec3(0.044, 0.074, 0.025), colorSeed.x);
     else {
-        albedo = mix(vec3(0.052, 0.098, 0.026), vec3(0.100, 0.138, 0.032), colorSeed.x);
+        albedo = mix(vec3(0.050, 0.096, 0.026), vec3(0.098, 0.136, 0.032), colorSeed.x);
         albedo = mix(albedo, vec3(0.27, 0.16, 0.025), 0.65 * step(0.93, colorSeed.y)); // autumn is coming
     }
-    if (trunk) albedo = kind == 0 ? vec3(0.085, 0.055, 0.036) : mix(vec3(0.50, 0.48, 0.43), vec3(0.04), step(0.63, bunch.r));
-    else {
-        albedo *= 0.30 + 1.4 * bunch.g;
-        N = normalize(N + 1.3 * vec3(bunch.b - 0.5, 0.0, bunch.a - 0.5));
+    if (trunk){
+        float bark = texture(noiseMap, vec2((world.x + world.z) * 1.5, world.y * 9.0) / 3.6 + colorSeed).r;
+        albedo = kind == 0 ? vec3(0.085, 0.055, 0.036) : mix(vec3(0.50, 0.48, 0.43), vec3(0.04), step(0.63, bark));
     }
+    else albedo *= (0.25 + 1.35 * bright) * mix(vec3(0.88, 0.98, 1.05), vec3(1.16, 1.04, 0.80), color);
 
-    float open = trunk ? 0.4 : light;
-    float sun = sunlit * (detailed || dist < 420.0 ? treeShadow(world + sunDirection * 1.1 + normal * 0.25) : 1.0);
+    // the pictures are flat, but the shadows of the other trees fall on where the surface really is
+    vec3 surface = world + N * (0.6 * across.z);
+    // its own shadow is flat too and stands across the light, so its lower end is in front of the tree
+    float forwards = 1.1 + 1.15 * max(low, 0.0) * sunDirection.y;
+    float sun = sunlit * (dist < 420.0 ? treeShadow(surface + sunDirection * forwards + N * 0.25) : 1.0);
     float facing = dot(N, sunDirection);
-    float direct = max(facing * 0.85 + 0.15, 0.0) * mix(0.45, 1.0, open);
+    float direct = max(facing * 0.80 + 0.20, 0.0) * mix(0.35, 1.0, open);
     // the sun shines through the leaves
-    float through = trunk ? 0.0 : 0.35 * pow(max(dot(-V, sunDirection), 0.0), 4.0) * open;
+    float through = trunk ? 0.0 : 0.45 * pow(max(dot(-V, sunDirection), 0.0), 3.0) * open;
 
-    vec3 col = sunColor * sun * (direct + through) + skyAmbient * (0.55 + 0.45 * N.y) * open;
+    vec3 col = sunColor * sun * (direct + through) + skyAmbient * (0.68 + 0.42 * N.y) * mix(0.20, 1.0, open);
     col += dimAtNight(vec3(0.10, 0.11, 0.06)) * (0.5 - 0.5 * N.y) * open;
     col += beamLight(world, N);
     col *= albedo;

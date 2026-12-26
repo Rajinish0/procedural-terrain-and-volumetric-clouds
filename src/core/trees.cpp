@@ -116,7 +116,7 @@ Forest Forest::plant(glm::ivec2 cell, float water, const Village& village){
         if (house < 13.0f) tree.height *= 0.8f;
         // the roots of the lower side are in the ground too
         tree.position = glm::vec3(p.x, ground - 0.12f - 0.18f * steep, p.y);
-        tree.look = glm::u8vec4(byte(kind == SPRUCE ? 0.19f + 0.09f * other : 0.23f + 0.10f * turn), byte(color), byte(turn), byte(random(0, 1)));
+        tree.look = glm::u8vec4(byte(kind == SPRUCE ? 0.21f + 0.09f * other : 0.30f + 0.09f * turn), byte(color), byte(turn), byte(random(0, 1)));
         measureHorizons(tree);
 
         grid[g.y * n + g.x] = local;
@@ -133,7 +133,7 @@ Forest Forest::plant(glm::ivec2 cell, float water, const Village& village){
             tile.first[kind] = (int)forest.trees.size();
             tile.count[kind] = (int)found[i][kind].size();
             for (const Tree& tree : found[i][kind]){
-                const float r = tree.height * 0.45f;
+                const float r = tree.height * 0.5f;
                 tile.lo = glm::min(tile.lo, tree.position - glm::vec3(r, 0.0f, r));
                 tile.hi = glm::max(tile.hi, tree.position + glm::vec3(r, tree.height, r));
                 forest.trees.push_back(tree);
@@ -147,8 +147,9 @@ Forest Forest::plant(glm::ivec2 cell, float water, const Village& village){
 
 Trees::~Trees(){
     for (auto& [cell, entry] : entries) release(entry);
-    if (!meshBuffer) return;
-    glDeleteBuffers(1, &meshBuffer);
+    if (closeVAO) glDeleteVertexArrays(1, &closeVAO);
+    if (closeBuffer) glDeleteBuffers(1, &closeBuffer);
+    if (!shadowTexture) return;
     glDeleteTextures(1, &shadowTexture);
     glDeleteFramebuffers(1, &shadowFBO);
 }
@@ -205,89 +206,6 @@ void Trees::update(glm::vec3 position, const Villages& villages){
     }
 }
 
-/*
-Every vertex is a position (the crown is one unit wide in each direction, the tree one unit high),
-a normal, and how much light gets there. -1 is the trunk.
-*/
-void Trees::createMeshes(){
-    struct Vertex{ glm::vec3 position, normal; float light; };
-    std::vector<Vertex> mesh;
-    auto quad = [&](const Vertex& a, const Vertex& b, const Vertex& c, const Vertex& d){
-        for (const Vertex& v : {a, b, c, a, c, d}) mesh.push_back(v);
-    };
-    auto around = [](float i, int n){
-        const float a = glm::two_pi<float>() * i / n;
-        return glm::vec3(std::cos(a), 0.0f, std::sin(a));
-    };
-    auto trunk = [&](float top, float radius, int sides){
-        for (int i = 0; i < sides; ++i){
-            const glm::vec3 a = around((float)i, sides), b = around((float)i + 1, sides);
-            quad({a * radius, a, -1}, {b * radius, b, -1}, {b * radius * 0.5f + Y_AXIS * top, b, -1}, {a * radius * 0.5f + Y_AXIS * top, a, -1});
-        }
-    };
-    // branches that hang down, the ones of the next layer throw their shadow on the inner part
-    auto branches = [&](float bottom, float top, float radius, int points, float turn, bool last){
-        for (int i = 0; i < 2 * points; ++i){
-            auto rim = [&](int k){
-                const bool tip = k % 2 == 0;
-                const glm::vec3 dir = around(k * 0.5f + turn, points);
-                const float r = radius * (tip ? 1.0f : 0.66f);
-                return Vertex{dir * r + Y_AXIS * (bottom + (tip ? -0.035f : 0.02f)), glm::normalize(dir + Y_AXIS * 0.55f), tip ? 1.0f : 0.62f};
-            };
-            const Vertex a = rim(i), b = rim(i + 1);
-            mesh.push_back(a);
-            mesh.push_back(b);
-            mesh.push_back({Y_AXIS * top, glm::normalize(a.normal + b.normal + Y_AXIS * 0.4f), last ? 1.0f : 0.40f});
-        }
-    };
-    // a bumpy ball of leaves
-    auto leaves = [&](glm::vec3 center, glm::vec3 radius, int sides, int rings, float bumps){
-        auto point = [&](int i, int j){
-            i %= sides;
-            const float up = glm::pi<float>() * ((float)j / rings - 0.5f);
-            const glm::vec3 dir = around((float)i + 0.5f * (j % 2), sides) * std::cos(up) + Y_AXIS * std::sin(up);
-            const float bump = 1.0f + (j == 0 || j == rings ? 0.0f : bumps * std::sin(i * 2.7f + j * 4.1f + center.x * 37.0f));
-            const glm::vec3 p = center + dir * radius * bump;
-            // more like one crown than like a few balls
-            const glm::vec3 out = glm::normalize(dir + 0.55f * (p - glm::vec3(0.0f, 0.58f, 0.0f)) * glm::vec3(1.0f, 2.0f, 1.0f));
-            return Vertex{p, out, glm::clamp(0.36f + 0.64f * glm::smoothstep(0.25f, 0.85f, p.y) + 0.12f * dir.y, 0.0f, 1.0f)};
-        };
-        for (int j = 0; j < rings; ++j)
-            for (int i = 0; i < sides; ++i)
-                quad(point(i, j), point(i + 1, j), point(i + 1, j + 1), point(i, j + 1));
-    };
-    auto begin = [&](int simple, int kind){ meshFirst[simple][kind] = (int)mesh.size(); };
-    auto end = [&](int simple, int kind){ meshCount[simple][kind] = (int)mesh.size() - meshFirst[simple][kind]; };
-
-    begin(0, Forest::SPRUCE);
-    trunk(0.4f, 0.10f, 5);
-    for (int i = 0; i < 5; ++i)
-        branches(0.13f + 0.165f * i, std::min(0.13f + 0.165f * i + 0.34f, 1.0f), 1.0f - 0.18f * i, 7 - i / 2, i * 0.37f, i == 4);
-    end(0, Forest::SPRUCE);
-
-    begin(0, Forest::BIRCH);
-    trunk(0.6f, 0.075f, 5);
-    leaves({ 0.05f, 0.76f,  0.03f}, {0.52f, 0.24f, 0.50f}, 6, 4, 0.13f);
-    leaves({ 0.34f, 0.57f, -0.20f}, {0.58f, 0.20f, 0.52f}, 6, 4, 0.15f);
-    leaves({-0.36f, 0.52f,  0.22f}, {0.56f, 0.21f, 0.60f}, 6, 4, 0.15f);
-    leaves({-0.05f, 0.40f, -0.32f}, {0.50f, 0.14f, 0.46f}, 5, 3, 0.15f);
-    end(0, Forest::BIRCH);
-
-    begin(1, Forest::SPRUCE);
-    branches(0.12f, 0.70f, 0.95f, 3, 0.0f, false);
-    branches(0.42f, 1.00f, 0.62f, 3, 0.5f, true);
-    end(1, Forest::SPRUCE);
-
-    begin(1, Forest::BIRCH);
-    leaves({0.0f, 0.58f, 0.0f}, {0.80f, 0.42f, 0.80f}, 5, 4, 0.16f);
-    end(1, Forest::BIRCH);
-
-    glGenBuffers(1, &meshBuffer);
-    glBindBuffer(GL_ARRAY_BUFFER, meshBuffer);
-    glBufferData(GL_ARRAY_BUFFER, mesh.size() * sizeof(Vertex), mesh.data(), GL_STATIC_DRAW);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-}
-
 void Trees::createShadowMap(){
     glActiveTexture(GL_TEXTURE0 + SHADOW_UNIT);
     glGenTextures(1, &shadowTexture);
@@ -311,33 +229,42 @@ void Trees::createShadowMap(){
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
+// of the bound buffer
+void Trees::instanceAttributes(){
+    auto attribute = [](int index, GLenum type, size_t offset){
+        glEnableVertexAttribArray(index);
+        glVertexAttribPointer(index, 4, type, GL_TRUE, sizeof(Forest::Tree), (void*)offset);
+        glVertexAttribDivisor(index, 1);
+    };
+    attribute(2, GL_FLOAT, offsetof(Forest::Tree, position)); // and the height
+    attribute(3, GL_UNSIGNED_BYTE, offsetof(Forest::Tree, look));
+    for (int i = 0; i < 3; ++i) attribute(4 + i, GL_UNSIGNED_BYTE, offsetof(Forest::Tree, horizons) + 4 * i);
+}
+
 void Trees::upload(Entry& entry){
     glGenVertexArrays(1, &entry.VAO);
     glGenBuffers(1, &entry.buffer);
     glBindVertexArray(entry.VAO);
-    auto attribute = [](int index, int size, GLenum type, size_t stride, size_t offset, int divisor){
-        glEnableVertexAttribArray(index);
-        glVertexAttribPointer(index, size, type, GL_TRUE, (GLsizei)stride, (void*)offset);
-        glVertexAttribDivisor(index, divisor);
-    };
-    glBindBuffer(GL_ARRAY_BUFFER, meshBuffer);
-    attribute(0, 3, GL_FLOAT, 7 * sizeof(float), 0, 0);
-    attribute(1, 4, GL_FLOAT, 7 * sizeof(float), 3 * sizeof(float), 0);
-
+    models.bindAttributes();
     glBindBuffer(GL_ARRAY_BUFFER, entry.buffer);
     glBufferData(GL_ARRAY_BUFFER, entry.forest.trees.size() * sizeof(Forest::Tree), entry.forest.trees.data(), GL_STATIC_DRAW);
-    attribute(2, 4, GL_FLOAT, sizeof(Forest::Tree), offsetof(Forest::Tree, position), 1);
-    attribute(3, 4, GL_UNSIGNED_BYTE, sizeof(Forest::Tree), offsetof(Forest::Tree, look), 1);
-    for (int i = 0; i < 3; ++i)
-        attribute(4 + i, 4, GL_UNSIGNED_BYTE, sizeof(Forest::Tree), offsetof(Forest::Tree, horizons) + 4 * i, 1);
+    instanceAttributes();
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
 void Trees::drawShadows(Shader& shader, glm::vec3 viewDirection, glm::vec3 lightDirection){
-    if (!meshBuffer){
-        createMeshes();
+    if (!models.isReady()){
+        models.create();
         createShadowMap();
+        glGenVertexArrays(1, &closeVAO);
+        glGenBuffers(1, &closeBuffer);
+        glBindVertexArray(closeVAO);
+        models.bindAttributes();
+        glBindBuffer(GL_ARRAY_BUFFER, closeBuffer);
+        instanceAttributes();
+        glBindVertexArray(0);
+        shader.use();
     }
     bool changed = false;
     for (auto& [cell, entry] : entries){
@@ -377,13 +304,19 @@ void Trees::drawShadows(Shader& shader, glm::vec3 viewDirection, glm::vec3 light
     shader.setMatrix("view", glm::mat4(1.0f));
     shader.setMatrix("proj", shadowMatrix);
     shader.setVec3("thinning", glm::vec3(0.0f));
+    shader.setVec2("change", glm::vec2(0.0f));
+    shader.setBool("picture", true);
+    shader.setBool("fromSun", true);
+    models.bind(shader);
     for (auto& [cell, entry] : entries){
         if (!entry.VAO) continue;
         glBindVertexArray(entry.VAO);
         for (const Forest::Tile& tile : entry.forest.tiles)
             for (int kind = 0; kind < Forest::KINDS; ++kind)
-                if (tile.count[kind] && boxInFrustum(shadowMatrix, tile.lo, tile.hi))
-                    glDrawArraysInstancedBaseInstance(GL_TRIANGLES, meshFirst[1][kind], meshCount[1][kind], tile.count[kind], tile.first[kind]);
+                if (tile.count[kind] && boxInFrustum(shadowMatrix, tile.lo, tile.hi)){
+                    shader.setInt("kind", kind);
+                    glDrawArraysInstancedBaseInstance(GL_TRIANGLES, models.getPictureFirst(), 6, tile.count[kind], tile.first[kind]);
+                }
     }
     glBindVertexArray(0);
     glDisable(GL_POLYGON_OFFSET_FILL);
@@ -408,7 +341,11 @@ void Trees::draw(Shader& shader, const glm::mat4& viewProj, bool reflected){
     auto left = [&](float distance){
         return 1.0f - (1.0f - thinning.z) * glm::clamp((distance - thinning.x) / (thinning.y - thinning.x), 0.0f, 1.0f);
     };
+    models.bind(shader);
+    shader.setVec2("change", glm::vec2(reflected ? 0.0f : DETAIL_DISTANCE - 12.0f, reflected ? 0.0f : DETAIL_DISTANCE));
+    if (!reflected) drawModels(shader, viewProj); // they hide some of the others
     shader.setVec3("thinning", thinning);
+    shader.setBool("picture", true);
 
     for (auto& [cell, entry] : entries){
         if (!entry.VAO) continue;
@@ -419,16 +356,46 @@ void Trees::draw(Shader& shader, const glm::mat4& viewProj, bool reflected){
             if (distance > furthest || !boxInFrustum(viewProj, tile.lo, tile.hi)) continue;
             if (!bound) glBindVertexArray(entry.VAO);
             bound = true;
-            const int simple = reflected || distance > DETAIL_DISTANCE;
-            shader.setBool("detailed", !simple);
             for (int kind = 0; kind < Forest::KINDS; ++kind){
                 const int count = std::min((int)std::ceil(tile.count[kind] * left(distance)), tile.count[kind]);
                 if (!count) continue;
                 shader.setInt("kind", kind);
                 shader.setFloat("total", (float)tile.count[kind]);
-                glDrawArraysInstancedBaseInstance(GL_TRIANGLES, meshFirst[simple][kind], meshCount[simple][kind], count, tile.first[kind]);
+                glDrawArraysInstancedBaseInstance(GL_TRIANGLES, models.getPictureFirst(), 6, count, tile.first[kind]);
             }
         }
     }
     glBindVertexArray(0);
+}
+
+void Trees::drawModels(Shader& shader, const glm::mat4& viewProj){
+    std::vector<Forest::Tree> close[Forest::KINDS];
+    for (const auto& [cell, entry] : entries){
+        if (!entry.VAO) continue;
+        for (const Forest::Tile& tile : entry.forest.tiles){
+            if (glm::distance(camera, glm::clamp(camera, tile.lo, tile.hi)) > DETAIL_DISTANCE || !boxInFrustum(viewProj, tile.lo, tile.hi)) continue;
+            for (int kind = 0; kind < Forest::KINDS; ++kind)
+                for (int i = 0; i < tile.count[kind]; ++i){
+                    const Forest::Tree& tree = entry.forest.trees[tile.first[kind] + i];
+                    if (glm::distance(camera, tree.position) > DETAIL_DISTANCE) continue;
+                    const glm::vec3 r(tree.height * 0.5f, 0.0f, tree.height * 0.5f);
+                    if (boxInFrustum(viewProj, tree.position - r, tree.position + r + Y_AXIS * tree.height)) close[kind].push_back(tree);
+                }
+        }
+    }
+    const size_t spruces = close[0].size(), all = spruces + close[1].size();
+    if (!all) return;
+    glBindVertexArray(closeVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, closeBuffer);
+    glBufferData(GL_ARRAY_BUFFER, all * sizeof(Forest::Tree), NULL, GL_STREAM_DRAW);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, spruces * sizeof(Forest::Tree), close[0].data());
+    glBufferSubData(GL_ARRAY_BUFFER, spruces * sizeof(Forest::Tree), close[1].size() * sizeof(Forest::Tree), close[1].data());
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    shader.setVec3("thinning", glm::vec3(0.0f));
+    shader.setBool("picture", false);
+    for (int kind = 0; kind < Forest::KINDS; ++kind){
+        if (close[kind].empty()) continue;
+        shader.setInt("kind", kind);
+        glDrawArraysInstancedBaseInstance(GL_TRIANGLES, models.getFirst(kind), models.getCount(kind), (GLsizei)close[kind].size(), kind ? (GLuint)spruces : 0);
+    }
 }

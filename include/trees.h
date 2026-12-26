@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 #include "shader.h"
+#include "tree_models.h"
 #include "villages.h"
 
 /*
@@ -42,7 +43,7 @@ struct Forest{
 
 class Trees{
 public:
-    static constexpr float DETAIL_DISTANCE     = 150.0f; // simpler trees further away
+    static constexpr float DETAIL_DISTANCE     = 52.0f;  // only pictures of trees further away, see TreeModels
     static constexpr float FULL_DISTANCE       = 260.0f; // from here on there are fewer and fewer
     static constexpr float VIEW_DISTANCE       = 860.0f;
     static constexpr float REFLECTION_DISTANCE = 380.0f;
@@ -77,7 +78,8 @@ private:
     };
     using Cell = std::pair<int, int>;
 
-    void createMeshes();
+    void drawModels(Shader& shader, const glm::mat4& viewProj);
+    static void instanceAttributes();
     void createShadowMap();
     void upload(Entry& entry);
     void release(Entry& entry);
@@ -88,8 +90,9 @@ private:
     std::map<Cell, std::future<Forest>> pending;
     bool waiting = true; // for a village, the trees have to know where the houses are
 
-    GLuint meshBuffer = 0, shadowTexture = 0, shadowFBO = 0;
-    int meshFirst[2][Forest::KINDS] = {}, meshCount[2][Forest::KINDS] = {}; // detailed and simple
+    TreeModels models;
+    GLuint shadowTexture = 0, shadowFBO = 0;
+    GLuint closeVAO = 0, closeBuffer = 0; // the few trees that are drawn as models, collected in every frame
 
     glm::mat4 shadowMatrix = glm::mat4(1.0f);
     glm::vec3 shadowCenter = glm::vec3(1e9f), shadowLight = glm::vec3(0.0f);

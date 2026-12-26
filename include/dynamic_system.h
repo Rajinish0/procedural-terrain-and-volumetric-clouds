@@ -94,7 +94,7 @@ public:
            villageShadowShader{"shaders/village_v.glsl", "shaders/depth_f.glsl"};
     Villages villages;
     Shader treeShader{"shaders/tree_v.glsl", "shaders/tree_f.glsl"},
-           treeShadowShader{"shaders/tree_v.glsl", "shaders/depth_f.glsl"};
+           treeShadowShader{"shaders/tree_v.glsl", "shaders/tree_depth_f.glsl"};
     Trees trees;
     Shader boatShader{"shaders/boat_v.glsl", "shaders/boat_f.glsl"};
     Boat boat;
