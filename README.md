@@ -1,4 +1,4 @@
-![image](docs/screenshot.png)
+![The yellow seaplane above a village with a lighthouse](docs/screenshot.png)
 
 A hobby project now with claude on the driving seat, no longer requires an NVIDIA GPU.
 
@@ -8,7 +8,11 @@ The same place in the morning, at noon, at sunset and at night:
 
 You start in a boat and carry packages from village to village, by day, in the morning mist, through thunderstorms and at night. A green flare goes up when they arrive:
 
-![The boat sailing into a village, at a pier in the morning mist, in a thunderstorm, and at night with a green flare above the village](docs/boat.jpg)
+![The boat in front of a village, loading at a pier in the morning, in a thunderstorm, and at night with a green flare and northern lights above the village](docs/boat.jpg)
+
+Press B to get on a horse and ride over the land, from a walk to a gallop:
+
+![The horse at a gallop in the evening, in the morning mist between the trees, in the shallow water at a beach, and in a village](docs/horse.jpg)
 
 | Key | |
 |---|---|
