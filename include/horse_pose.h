@@ -1,0 +1,100 @@
+#ifndef HORSE_POSE_H
+#define HORSE_POSE_H
+
+#include <glm/glm.hpp>
+#include <functional>
+#include <vector>
+#include "horse_model.h"
+
+/*
+How a horse moves its legs. There are no recorded animations: every hoof is set down on the ground
+where the horse will need it and stays there until it is lifted again, and the leg follows. The order
+and the rhythm of the hooves come from the speed: walk, trot or gallop.
+No OpenGL needed.
+*/
+class HorsePose{
+public:
+    enum Leg {HIND_LEFT, HIND_RIGHT, FRONT_LEFT, FRONT_RIGHT, LEGS};
+    enum Gait {WALK, TROT, GALLOP};
+
+    struct Body{
+        glm::vec3 position = glm::vec3(0.0f); // on the ground below the middle
+        float heading = 0.0f;                 // radians, 0 looks towards -z, to the right
+        float speed = 0.0f;                   // forwards
+        float turn = 0.0f;                    // radians per second, to the right
+        float slope = 0.0f, tilt = 0.0f;      // of the ground in radians: up in front, down on the right side
+        bool rider = true;
+    };
+    struct Step{ glm::vec3 position; float strength, ago; }; // a hoof that touched the ground, some seconds ago
+    using Ground = std::function<float(glm::vec2)>;
+
+    explicit HorsePose(const std::vector<HorseModel::Bone>& bones);
+
+    // stands still at that place
+    void place(const Body& body, const Ground& ground);
+    void update(float dt, const Body& body, const Ground& ground);
+
+    // for every bone: from where it was in the model to where it is now, relative to getModel(body)
+    const std::vector<glm::mat4>& getMatrices() const { return matrices; }
+    // the tips of the hair lag behind, see HorseModel::draw
+    glm::vec3 getHair() const { return hair; }
+    static glm::mat4 getModel(const Body& body);
+
+    bool stepped(Step& step);
+
+    Gait getGait() const { return gait; }
+    float getCycle() const { return cycle; }
+    // the ground below a hoof, and is it in the air?
+    glm::vec3 getHoof(int leg) const { return feet[leg].at; }
+    bool isLifted(int leg) const { return feet[leg].swinging; }
+    // where that joint is now, in the world
+    glm::vec3 getJoint(const Body& body, const std::string& name) const;
+
+private:
+    struct Foot{
+        glm::vec3 at = glm::vec3(0.0f), from = glm::vec3(0.0f), to = glm::vec3(0.0f); // world, on the ground
+        float slope = 0.0f;      // of the ground there
+        bool swinging = false;
+        float swing = 0.0f, duration = 0.4f; // 0..1, seconds
+        float stand = 0.0f;      // 0..1, how much of the time on the ground is over
+        float lift = 0.0f;
+    };
+
+    float period(float speed) const; // seconds for a full round of all legs
+    void moveFeet(float dt, const Body& body, const Ground& ground);
+    void land(int leg, const Body& body, const Ground& ground, float after);
+    glm::vec3 home(int leg) const;   // where the hoof stands when nothing moves, in the model
+
+    void solve(const Body& body);
+    void solveFront(int leg, const Body& body);
+    void solveHind(int leg, const Body& body);
+    void solveRider(const Body& body);
+    void setBone(int bone, glm::vec3 position, const glm::mat3& rotation);
+    int find(const char* name) const;
+
+    std::vector<HorseModel::Bone> bones;
+    std::vector<glm::vec3> joints;
+    std::vector<glm::mat3> turns;
+    std::vector<glm::mat4> matrices;
+    std::vector<Step> steps;
+
+    Foot feet[LEGS];
+    Gait gait = WALK;
+    float offsets[LEGS] = {0.0f, 0.5f, 0.25f, 0.75f}; // when their turn is in the cycle
+    float cycle = 0.0f, time = 0.0f;
+    float duty = 0.62f;      // how much of the cycle a hoof stays on the ground
+    float moving = 0.0f, trotting = 0.0f, galloping = 0.0f; // 0..1
+    float grazing = 0.0f, idle = 0.0f;
+    float bend = 0.0f;       // to the side, in curves
+    float braking = 0.0f, lastSpeed = 0.0f;
+    float pitch = 0.0f, bob = 0.0f;
+    glm::vec3 hair = glm::vec3(0.0f), hairVelocity = glm::vec3(0.0f);
+
+    // indices of the bones
+    int pelvis, loin, chest, neck[3], head, tail[4], ear[2];
+    struct LegBones{ int b[6]; } legs[LEGS];
+    int hips, waist, breast, face;
+    struct ArmBones{ int upper, lower, hand, thigh, calf, foot; } sides[2];
+};
+
+#endif

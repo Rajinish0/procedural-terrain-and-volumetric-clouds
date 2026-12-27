@@ -65,7 +65,7 @@ namespace game {
 
         void onDrop();
 
-        // between the airplane and the boat. The picture goes dark for a moment
+        // from the boat to the horse to the airplane. The picture goes dark for a moment
         void switchVehicle();
 
         // begin in the boat at the nearest pier, as soon as there is one
@@ -107,6 +107,7 @@ namespace game {
         enum Switching {NOT, LEAVING, ARRIVING} switching = NOT;
         float brightness = 1.0f, darkTime = 0.0f;
         void updateSwitching(float dt);
+        DynamicSystem::Vehicle nextVehicle(int steps) const;
         bool starting = false, rainKeyDown = false, rainPlaying = false, glidePlaying = false;
         float startTime = 0.0f;
         void updateStart(float dt);

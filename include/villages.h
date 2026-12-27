@@ -97,6 +97,9 @@ public:
     // the piers and boats around that point
     void findObstacles(glm::vec2 p, std::vector<Boat::Obstacle>& obstacles) const;
 
+    // the same for somebody on the land: the walls of the houses
+    void findHouses(glm::vec2 p, std::vector<Boat::Obstacle>& obstacles) const;
+
     void findPiers(glm::vec2 p, float within, std::vector<Deliveries::Pier>& piers) const;
 
     // nullptr while it is still being generated

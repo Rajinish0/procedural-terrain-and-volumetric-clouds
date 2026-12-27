@@ -5,6 +5,7 @@
 DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShader, Shader& airplaneShader,
     Shader& waterShader, Airplane& airplane, float maxHeight, float waterHeight)
         :waterHeight(waterHeight), terrain(camera), villages(waterHeight), trees(waterHeight), rocks(waterHeight), grass(waterHeight), birds(waterHeight), boat(waterHeight),
+        horse("models/horse", waterHeight, [](glm::vec2 p){ return Village::height(p); }),
         traffic(waterHeight, [waterHeight](glm::vec2 p){ return waterHeight - Village::height(p, 6); }),
         seaLife(waterHeight, [waterHeight](glm::vec2 p){ return waterHeight - Village::height(p, 5); }),
         camera(camera), airplane(airplane), shader(shader), normalShader(normalShader), airplaneShader(airplaneShader), waterShader(waterShader),
@@ -15,7 +16,7 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
 
             ground.create();
 
-            for (Shader* s : {&shader, &farTerrainShader, &grassShader, &rockShader}){
+            for (Shader* s : {&shader, &farTerrainShader, &grassShader, &rockShader, &horseShader}){
                 s->use();
                 s->setFloat("maxHeight", maxHeight);
                 s->setFloat("waterHeight", waterHeight);
@@ -33,14 +34,15 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
 void DynamicSystem::update(float dt){
     waveTime = std::fmod((float)glfwGetTime(), 1000.0f);
     boat.waveStrength = getWaves();
-    if (sailing) steerBoat();
+    if (isSailing()) steerBoat();
     if (!waiting && isAirplaneVisible()) moveAirplane(dt);
     boat.update(dt, waveTime);
-    if (sailing) boat.moveCamera(camera, window, dt);
+    if (isSailing()) boat.moveCamera(camera, window, dt);
+    moveHorse(dt);
     updateWake(dt);
     birds.update(dt, getPlayerPos(), storm > 0.4f ? -1.0f : sunHeight); // they don't like rain
     updateCameraVelocity(dt);
-    rain.update(dt, waveTime, sailing ? 0.65f * glm::vec3(cameraVelocity.x, 0.0f, cameraVelocity.z) : glm::vec3(0.0f));
+    rain.update(dt, waveTime, !isFlying() ? 0.65f * glm::vec3(cameraVelocity.x, 0.0f, cameraVelocity.z) : glm::vec3(0.0f));
 
     const glm::vec2 player(getPlayerPos().x, getPlayerPos().z);
     villages.findPiers(player, 900.0f, piers);
@@ -62,6 +64,72 @@ void DynamicSystem::steerBoat(){
     if (window) boat.readKeys(window);
 }
 
+void DynamicSystem::moveHorse(float dt){
+    if (!horse.isPlaced() || glm::distance(horse.getPos(), camera.position) > 500.0f) return;
+    const glm::vec2 here(horse.getPos().x, horse.getPos().z);
+    horse.obstacles.clear();
+    if (isRiding()){
+        const float around = 6.0f + 1.3f * std::fabs(horse.getSpeed());
+        villages.findObstacles(here, horse.obstacles);
+        villages.findHouses(here, horse.obstacles);
+        trees.findTrunks(here, around, horse.obstacles);
+        rocks.findBoulders(here, around, horse.obstacles);
+        if (window) horse.readKeys(window);
+    }
+    horse.ridden = isRiding();
+    horse.update(dt);
+    if (isRiding()) horse.moveCamera(camera, window, dt);
+
+    HorsePose::Step step;
+    while (horse.getPose().stepped(step)){
+        const glm::vec2 p(step.position.x, step.position.z);
+        const Village* village = villages.find(glm::ivec2(glm::floor(p / Village::CELL)));
+        const float above = step.position.y - waterHeight, slope = std::acos(glm::clamp(horse.getGroundNormal().y, -1.0f, 1.0f));
+        const bool path = village && village->isPath(p);
+        HoofSound::Ground ground = above < 0.02f ? HoofSound::WATER : path || slope > 0.55f ? HoofSound::HARD : HoofSound::SOFT;
+        hoofSounds.push_back({ground, step.strength, step.position, step.ago});
+        const glm::vec3 nose = horse.getDirection();
+        const glm::vec2 velocity = glm::vec2(nose.x, nose.z) * horse.getSpeed();
+        if (ground == HoofSound::WATER) seaLife.step({p.x, waterHeight + 0.02f, p.y}, velocity, step.strength, true);
+        else if (step.strength > 0.4f && storm < 0.3f && (path || above < 2.2f)) seaLife.step(step.position + Y_AXIS * 0.05f, velocity, step.strength, false);
+    }
+    if (hoofSounds.size() > 32) hoofSounds.erase(hoofSounds.begin(), hoofSounds.end() - 32);
+}
+
+bool DynamicSystem::hear(HoofSound& sound){
+    if (hoofSounds.empty()) return false;
+    sound = hoofSounds.back();
+    hoofSounds.pop_back();
+    return true;
+}
+
+// The nearest meadow or beach where nothing is in the way
+bool DynamicSystem::findPasture(glm::vec2 from, glm::vec2& place, float& heading) const{
+    std::vector<Boat::Obstacle> around;
+    for (float r = 3.0f; r < 420.0f; r += 2.0f + r * 0.03f){
+        const int count = std::max((int)(r * 1.2f), 8);
+        for (int i = 0; i < count; ++i){
+            const float a = glm::two_pi<float>() * i / count;
+            const glm::vec2 p = from + r * glm::vec2(std::cos(a), std::sin(a));
+            if (!horse.canStand(p)) continue;
+            const Village* village = villages.find(glm::ivec2(glm::floor(p / Village::CELL)));
+            if (village && village->toHouse(p) < 4.0f) continue;
+            around.clear();
+            trees.findTrunks(p, 3.0f, around);
+            rocks.findBoulders(p, 3.0f, around);
+            if (!around.empty()) continue;
+            // it looks away from the water, over the land
+            const float d = 14.0f;
+            const glm::vec2 up(Village::height(p + glm::vec2(d, 0.0f), 5) - Village::height(p - glm::vec2(d, 0.0f), 5),
+                               Village::height(p + glm::vec2(0.0f, d), 5) - Village::height(p - glm::vec2(0.0f, d), 5));
+            place = p;
+            heading = glm::degrees(std::atan2(up.x, -up.y)) + 40.0f;
+            return true;
+        }
+    }
+    return false;
+}
+
 void DynamicSystem::moveAirplane(float dt){
     Floats::Water& sea = airplane.floats.water;
     const glm::vec2 p(airplane.getPos().x, airplane.getPos().z);
@@ -76,16 +144,16 @@ void DynamicSystem::moveAirplane(float dt){
             sea.obstacles.push_back({b + bow * 2.6f, b - bow * 2.4f, 1.3f});
         }
     }
-    airplane.crewed = !sailing;
+    airplane.crewed = isFlying();
     airplane.update(dt);
 }
 
 void DynamicSystem::updateWake(float dt){
-    if (sailing){
+    if (isSailing()){
         const glm::vec3 bow = boat.getDirection();
         water.wake.update(dt, {boat.getPos().x, boat.getPos().z}, {bow.x, bow.z}, boat.getSpeed(), boat.getEngine(), {});
     }
-    else if (airplane.floats.sinceTouch() < 12.0f){
+    else if (isFlying() && airplane.floats.sinceTouch() < 12.0f){
         const glm::vec3 nose = airplane.getDirection(), v = airplane.getLinearVel();
         const float speed = glm::length(glm::vec2(v.x, v.z));
         // the faster it is, the higher it lies in the water
@@ -107,7 +175,7 @@ void DynamicSystem::updateCameraVelocity(float dt){
 void DynamicSystem::updateSeaLife(float dt){
     ships.clear();
     for (const Traffic::Ship& s : traffic.getShips()) ships.push_back(s.position);
-    if (!waiting) seaLife.update(dt, getPlayerPos(), sailing ? boat.getVelocity() : glm::vec2(airplane.getDirection().x, airplane.getDirection().z), sailing, ships);
+    if (!waiting) seaLife.update(dt, getPlayerPos(), isSailing() ? boat.getVelocity() : glm::vec2(getPlayerDirection().x, getPlayerDirection().z), isSailing(), ships);
 
     // the water that the floats of the airplane throw up
     Floats::Splash s;
@@ -121,28 +189,40 @@ float DynamicSystem::getWaves() const{
     return std::max(waveStrength, std::min(waveStrength * (1.0f + 0.9f * storm), 3.0f));
 }
 
-bool DynamicSystem::setSailing(bool sail){
-    if (sail && !sailing){
-        const glm::vec2 plane(airplane.getPos().x, airplane.getPos().z);
-        if (!boat.isPlaced() || glm::distance(plane, glm::vec2(boat.getPos().x, boat.getPos().z)) > 450.0f){
-            glm::vec2 p;
-            float heading;
-            if (!villages.findDock(plane, p, heading)) return false;
+bool DynamicSystem::setVehicle(Vehicle next){
+    if (next == vehicle) return true;
+    const glm::vec2 here(getPlayerPos().x, getPlayerPos().z);
+    auto away = [&here](glm::vec3 p){ return glm::distance(here, glm::vec2(p.x, p.z)); };
+    glm::vec2 p;
+    float heading;
+    if (next == BOAT){
+        if (!boat.isPlaced() || away(boat.getPos()) > 450.0f){
+            if (!villages.findDock(here, p, heading)) return false;
             boat.place(p, heading);
         }
         boat.resetCamera();
         boat.moveCamera(camera, nullptr, 0.0f);
     }
-    else if (!sail && sailing) airplane.placeCamera();
+    else if (next == HORSE){
+        if (!horse.isPlaced() || away(horse.getPos()) > 120.0f){
+            trees.open = true; // the forests are too thick for a horse
+            if (!findPasture(here, p, heading)){ trees.open = false; return false; }
+            horse.place(p, heading);
+        }
+        horse.resetCamera();
+        horse.moveCamera(camera, nullptr, 0.0f);
+    }
+    else airplane.placeCamera();
     water.wake.stop();
-    sailing = sail;
+    vehicle = next;
+    trees.open = isRiding();
     return true;
 }
 
 // ------------------------------------------------------------------------- drawing
 
 void DynamicSystem::setLighting(const Lighting& lighting){
-    for (Shader* s : {&shader, &farTerrainShader, &airplaneShader, &waterShader, &birdShader, &villageShader, &villageShadowShader, &treeShader, &treeShadowShader, &rockShader, &grassShader, &boatShader, &animalShader, &sprayShader}){
+    for (Shader* s : {&shader, &farTerrainShader, &airplaneShader, &waterShader, &birdShader, &villageShader, &villageShadowShader, &treeShader, &treeShadowShader, &rockShader, &grassShader, &boatShader, &horseShader, &animalShader, &sprayShader}){
         s->use();
         lighting.apply(*s);
     }
@@ -189,8 +269,18 @@ void DynamicSystem::setViewAndShadows(Shader& s, bool reflected){
 }
 
 void DynamicSystem::drawShadow(){
+    if (isRiding()){
+        shadow.draw(horse.getPos() + Y_AXIS * 1.25f, 2.3f, sunDirection, [this](const glm::mat4& view, const glm::mat4& proj){
+            setViewAndShadows(horseShader, true);
+            horseShader.setMatrix("view", view);
+            horseShader.setMatrix("proj", proj);
+            horse.draw(horseShader);
+        });
+        return;
+    }
+    const bool sailing = isSailing();
     const glm::vec3 center = sailing ? boat.getPos() + Y_AXIS * 1.2f : airplane.getPos();
-    shadow.draw(center, sailing ? 5.0f : REngine::PLANE_SHADOW_SIZE, sunDirection, [this](const glm::mat4& view, const glm::mat4& proj){
+    shadow.draw(center, sailing ? 5.0f : REngine::PLANE_SHADOW_SIZE, sunDirection, [this, sailing](const glm::mat4& view, const glm::mat4& proj){
         Shader& s = sailing ? boatShader : shadowShader;
         if (sailing) setViewAndShadows(s, true);
         s.use();
@@ -238,6 +328,13 @@ void DynamicSystem::drawBoat(bool reflected){
     setViewAndShadows(boatShader, reflected);
     boatShader.setFloat("sunlit", isSunlit(boat.getPos()));
     boat.draw(boatShader);
+}
+
+void DynamicSystem::drawHorse(bool reflected){
+    if (!horse.isPlaced() || glm::distance(horse.getPos(), camera.position) > (reflected ? 90.0f : 400.0f)) return;
+    setViewAndShadows(horseShader, reflected);
+    horseShader.setFloat("sunlit", isSunlit(horse.getPos() + Y_AXIS * 1.5f));
+    horse.draw(horseShader);
 }
 
 void DynamicSystem::drawTraffic(bool reflected){
@@ -309,6 +406,7 @@ void DynamicSystem::draw(FrameBuffer& fbo){
         drawRocks(reflected);
         if (!reflected) drawGrass();
         drawBoat(reflected);
+        drawHorse(reflected);
         drawCrates(reflected);
         drawTraffic(reflected);
         drawAnimals(reflected);
@@ -338,7 +436,7 @@ void DynamicSystem::draw(FrameBuffer& fbo){
     }
 
     drawWater(fbo);
-    if (!sailing && !airplane.isFloating()) drawAirplane(false);
+    if (isFlying() && !airplane.isFloating()) drawAirplane(false);
     drawBirds(false);
     drawSpray();
 

@@ -61,6 +61,9 @@ public:
     void drawShadows(const glm::mat4& viewProj);
     void draw(const glm::mat4& viewProj, bool reflected = false);
 
+    // the boulders around that point that are too large to step over
+    void findBoulders(glm::vec2 p, float within, std::vector<Boat::Obstacle>& obstacles) const;
+
     bool busy() const { return !pending.empty() || waiting; }
 
     bool enabled = true;

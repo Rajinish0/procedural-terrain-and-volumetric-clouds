@@ -12,6 +12,7 @@
 #include "framebuffer.h"
 #include "grass.h"
 #include "ground.h"
+#include "horse.h"
 #include "lighting.h"
 #include "rain.h"
 #include "rocks.h"
@@ -41,12 +42,19 @@ public:
 
     void setLighting(const Lighting& lighting);
 
-    // The player is either in the airplane or in the boat, the other one waits.
-    // Without a boat nearby it starts at the nearest pier. False if there is none
-    bool setSailing(bool sail);
-    bool isSailing() const { return sailing; }
-    glm::vec3 getPlayerPos() const { return sailing ? boat.getPos() : airplane.getPos(); }
-    glm::vec3 getPlayerDirection() const { return sailing ? boat.getDirection() : airplane.getDirection(); }
+    // The player is in the airplane, in the boat or on the horse, the others wait. Without a boat nearby
+    // it starts at the nearest pier, and the horse on the nearest land. False if there is none
+    enum Vehicle {AIRPLANE, BOAT, HORSE, VEHICLES};
+    bool setVehicle(Vehicle next);
+    Vehicle getVehicle() const { return vehicle; }
+    bool isFlying() const { return vehicle == AIRPLANE; }
+    bool isSailing() const { return vehicle == BOAT; }
+    bool isRiding() const { return vehicle == HORSE; }
+    glm::vec3 getPlayerPos() const { return isRiding() ? horse.getPos() : isSailing() ? boat.getPos() : airplane.getPos(); }
+    glm::vec3 getPlayerDirection() const { return isRiding() ? horse.getDirection() : isSailing() ? boat.getDirection() : airplane.getDirection(); }
+
+    struct HoofSound{ enum Ground {SOFT, HARD, WATER} ground; float volume; glm::vec3 position; float ago; }; // seconds
+    bool hear(HoofSound& sound);
 
     const VehicleShadow& getShadow() const { return shadow; }
 
@@ -61,6 +69,7 @@ public:
     Grass grass;
     Birds birds;
     Boat boat;
+    Horse horse;
     Traffic traffic;
     SeaLife seaLife;
     std::vector<glm::mat4> crates; // packages of the boat, see Deliveries::place
@@ -85,6 +94,7 @@ private:
            farTerrainShader{"shaders/e_v.glsl", "shaders/e_far_f.glsl"},
            grassShader{"shaders/grass_v.glsl", "shaders/grass_f.glsl"},
            boatShader{"shaders/boat_v.glsl", "shaders/boat_f.glsl"},
+           horseShader{"shaders/horse_v.glsl", "shaders/horse_f.glsl"},
            animalShader{"shaders/animal_v.glsl", "shaders/animal_f.glsl"},
            sprayShader{"shaders/spray_v.glsl", "shaders/spray_f.glsl"};
 
@@ -94,7 +104,8 @@ private:
     VehicleShadow shadow;
     Rain rain;
 
-    bool sailing = false;
+    Vehicle vehicle = AIRPLANE;
+    std::vector<HoofSound> hoofSounds;
     float waveStrength = 1.0f;
     float waveTime = 0.0f; // see Lighting::time
     float storm = 0.0f, sunHeight = 1.0f;
@@ -106,10 +117,12 @@ private:
 
     float getWaves() const; // they are higher in a storm
     // the one that nobody flies is only there when it lies on the water
-    bool isAirplaneVisible() const { return !sailing || airplane.isFloating(); }
+    bool isAirplaneVisible() const { return isFlying() || airplane.isFloating(); }
     float isSunlit(glm::vec3 p) const; // 0 in the shadow of the mountains
 
     void steerBoat();
+    void moveHorse(float dt);
+    bool findPasture(glm::vec2 from, glm::vec2& p, float& heading) const; // a place for the horse
     void moveAirplane(float dt);
     void updateWake(float dt);
     void updateCameraVelocity(float dt);
@@ -127,6 +140,7 @@ private:
     void drawRocks(bool reflected);
     void drawGrass();
     void drawBoat(bool reflected);
+    void drawHorse(bool reflected);
     void drawCrates(bool reflected);
     void drawTraffic(bool reflected);
     void drawAnimals(bool reflected);

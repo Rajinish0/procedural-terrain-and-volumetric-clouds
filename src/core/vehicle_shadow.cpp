@@ -17,9 +17,19 @@ VehicleShadow::VehicleShadow(){
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
     glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, nothing);
 
+    glGenTextures(1, &depth);
+    glBindTexture(GL_TEXTURE_2D, depth);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, width, width, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+    glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, nothing);
+
     glGenFramebuffers(1, &fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depth, 0);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
         std::cerr << "ERROR::FRAMEBUFFER:: Shadow framebuffer is not complete!" << std::endl;
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -29,6 +39,7 @@ VehicleShadow::VehicleShadow(){
 VehicleShadow::~VehicleShadow(){
     glDeleteFramebuffers(1, &fbo);
     glDeleteTextures(1, &texture);
+    glDeleteTextures(1, &depth);
 }
 
 void VehicleShadow::draw(glm::vec3 center, float size, glm::vec3 sunDirection,
@@ -43,10 +54,13 @@ void VehicleShadow::draw(glm::vec3 center, float size, glm::vec3 sunDirection,
     glViewport(0, 0, REngine::PLANE_SHADOW_RESOLUTION, REngine::PLANE_SHADOW_RESOLUTION);
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     glDisable(GL_CLIP_DISTANCE0);
-    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glDepthFunc(GL_GREATER); // the last surface that the light would meet
+    glClearDepth(0.0);
     glDisable(GL_BLEND);
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     drawVehicle(view, proj);
 
@@ -55,7 +69,8 @@ void VehicleShadow::draw(glm::vec3 center, float size, glm::vec3 sunDirection,
     glGenerateMipmap(GL_TEXTURE_2D); // for soft edges
 
     glEnable(GL_BLEND);
-    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glClearDepth(1.0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
 }

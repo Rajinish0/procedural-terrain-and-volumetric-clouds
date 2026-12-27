@@ -18,6 +18,7 @@ on the meadows and between the houses. Everything only depends on the cell.
 */
 struct Forest{
     enum Kind {SPRUCE, BIRCH, KINDS};
+    static constexpr float ROOM = 7.0f; // between the trees of an open forest, enough for a horse
     static constexpr int TILES = 3; // a cell has TILES * TILES tiles that are drawn separately
 
     // what the vertex shader gets for every tree
@@ -30,7 +31,8 @@ struct Forest{
 
     struct Tile{
         glm::vec3 lo, hi;
-        int first[KINDS] = {}, count[KINDS] = {}; // in random order, so the first half is a thinner forest
+        int first[KINDS] = {}, count[KINDS] = {}; // in random order, so the first half is a thinner forest,
+        int open[KINDS] = {};                     // but these come first: they have ROOM around them
     };
 
     std::vector<Tree> trees;
@@ -70,9 +72,13 @@ public:
     // the shader has to be in use, with its matrices set
     void draw(Shader& shader, const glm::mat4& viewProj, bool reflected = false);
 
+    // the trunks around that point
+    void findTrunks(glm::vec2 p, float within, std::vector<Boat::Obstacle>& obstacles) const;
+
     bool busy() const { return !pending.empty() || waiting; }
 
     bool enabled = true;
+    bool open = false; // only the trees with much room between them, to ride through
 
 private:
     struct Entry{
@@ -81,6 +87,7 @@ private:
     };
     using Cell = std::pair<int, int>;
 
+    int countOf(const Forest::Tile& tile, int kind) const { return open ? tile.open[kind] : tile.count[kind]; }
     void drawModels(Shader& shader, const glm::mat4& viewProj);
     static void instanceAttributes();
     void createShadowMap();
@@ -91,7 +98,7 @@ private:
     glm::vec3 camera = glm::vec3(0.0f);
     std::map<Cell, Entry> entries;
     std::map<Cell, std::future<Forest>> pending;
-    bool wasEnabled = true;
+    bool wasEnabled = true, wasOpen = false;
     bool waiting = true; // for a village, the trees have to know where the houses are
 
     TreeModels models;

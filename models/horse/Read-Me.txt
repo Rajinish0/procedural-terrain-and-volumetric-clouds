@@ -1,0 +1,17 @@
+Horse and rider
+---------------
+
+All parts are in the public domain (CC0, https://creativecommons.org/publicdomain/zero/1.0/)
+
+Horse   : "Rigged Horse", model and pictures by Lyndon Daniels, submitted by ChadM
+          https://opengameart.org/content/rigged-horse
+Rider   : "Gaucho playing guitar"
+          https://opengameart.org/content/gaucho-playing-guitar
+Hat     : "Gaucho drinking mate"
+          https://opengameart.org/content/gaucho-drinking-mate
+
+The skeleton, the saddle, the bridle, the bedroll, the poncho and the hair were made for this game.
+
+horse.mesh is written by a script in Blender, see HorseModel::load for what is in it: the bones, the
+vertices and the triangles, first the ones of the horse and then the ones of the rider. One unit is
+one meter, it looks towards -z.

@@ -414,6 +414,25 @@ void Villages::findObstacles(glm::vec2 p, std::vector<Boat::Obstacle>& obstacles
     }
 }
 
+void Villages::findHouses(glm::vec2 p, std::vector<Boat::Obstacle>& obstacles) const{
+    if (!enabled) return;
+    for (Cell c : nearest){
+        const Village& v = entries.at(c).village;
+        if (glm::distance(glm::vec2(v.center.x, v.center.z), p) > Village::EXTENT * 1.5f + 10.0f) continue;
+        for (int type : {Village::HOUSE, Village::TOWER, Village::LIGHTHOUSE}){
+            for (const Building& b : v.buildings[type]){
+                const glm::vec2 m(b.position.x, b.position.z);
+                if (glm::distance(m, p) > 25.0f) continue;
+                // two lines along the longer side fill the corners better than one
+                const bool wide = b.size.x > b.size.z;
+                const float half = 0.5f * std::max(b.size.x, b.size.z), thin = 0.5f * std::min(b.size.x, b.size.z), r = 0.5f * thin;
+                const glm::vec2 along = (wide ? rightOf(b.yaw) : frontOf(b.yaw)) * (half - r), across = (wide ? frontOf(b.yaw) : rightOf(b.yaw)) * (thin - r);
+                for (float s : {-1.0f, 1.0f}) obstacles.push_back({m - along + across * s, m + along + across * s, r});
+            }
+        }
+    }
+}
+
 void Villages::findPiers(glm::vec2 p, float within, std::vector<Deliveries::Pier>& piers) const{
     piers.clear();
     if (!enabled) return;

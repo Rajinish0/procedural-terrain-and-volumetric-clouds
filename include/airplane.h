@@ -85,6 +85,7 @@ private:
     std::shared_ptr<Model> airDropModel;
     std::shared_ptr<IAudioManager> audioMgr;
     std::string packetSound, engineSound;
+    bool enginePlaying = false;
 
     FlightModel::Controls controls; // only for the next update
     Window *window = nullptr;

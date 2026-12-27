@@ -31,6 +31,7 @@ void main(){
     if (r > 1.0) discard;
     float shape, thick = 1.0;
     if (water < 0.5) shape = smoothstep(1.0, 0.5, r);
+    else if (water > 2.5) shape = pow(1.0 - r, 1.2) * (0.45 + 0.9 * noise(at * 2.2 + seed * 3.7)); // dust
     else if (water < 1.5) shape = pow(1.0 - r, 1.3) * (0.8 + 0.2 * sin(atan(at.y, at.x) * 3.0 + seed));
     else{
         // streaks and holes, it tears into smaller and smaller pieces
@@ -41,9 +42,13 @@ void main(){
         thick = saturate(thick);
     }
     // no hard line where it touches the water
-    if (water > 0.5) shape *= smoothstep(-0.04, 0.12, world.y - waterHeight);
+    if (water > 0.5 && water < 2.5) shape *= smoothstep(-0.04, 0.12, world.y - waterHeight);
     vec3 light = sunColor * 0.26 + skyAmbient * 0.75 + beamLight(world, vec3(0.0, 1.0, 0.0));
     // it shines when the sun is behind it
     light += sunColor * 0.22 * pow(max(dot(-toCamera, sunDirection), 0.0), 4.0);
+    if (water > 2.5){
+        fragcol = vec4(vec3(0.46, 0.37, 0.25) * light, shape * alpha);
+        return;
+    }
     fragcol = vec4(mix(vec3(0.62, 0.71, 0.76), vec3(0.84, 0.88, 0.90), thick) * light, shape * alpha);
 }

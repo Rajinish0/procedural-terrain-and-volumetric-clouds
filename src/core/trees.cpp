@@ -44,7 +44,8 @@ Forest Forest::plant(glm::ivec2 cell, float water, const Village& village){
     const int n = (int)std::ceil(Village::CELL / SPACING);
     std::vector<glm::vec2> grid(n * n, glm::vec2(1e9f));
 
-    std::vector<Tree> found[TILES * TILES][KINDS];
+    std::vector<Tree> found[TILES * TILES][KINDS], roomy[TILES * TILES][KINDS];
+    std::vector<glm::vec2> apart; // where the roomy ones are
     for (int i = 0; i < 20000; ++i){
         const glm::vec2 local(random(0.0f, Village::CELL), random(0.0f, Village::CELL));
         const float dice = random(0, 1), size = random(0, 1), other = random(0, 1), color = random(0, 1), turn = random(0, 1);
@@ -88,7 +89,9 @@ Forest Forest::plant(glm::ivec2 cell, float water, const Village& village){
 
         grid[g.y * n + g.x] = local;
         const glm::ivec2 t = glm::min(glm::ivec2(local / Village::CELL * (float)TILES), TILES - 1);
-        found[t.y * TILES + t.x][kind].push_back(tree);
+        const bool room = std::none_of(apart.begin(), apart.end(), [&](glm::vec2 q){ return glm::distance(q, local) < ROOM; });
+        if (room) apart.push_back(local);
+        (room ? roomy : found)[t.y * TILES + t.x][kind].push_back(tree);
     }
 
     Forest forest;
@@ -98,8 +101,11 @@ Forest Forest::plant(glm::ivec2 cell, float water, const Village& village){
         tile.hi = glm::vec3(-1e9f);
         for (int kind = 0; kind < KINDS; ++kind){
             tile.first[kind] = (int)forest.trees.size();
-            tile.count[kind] = (int)found[i][kind].size();
-            for (const Tree& tree : found[i][kind]){
+            tile.open[kind] = (int)roomy[i][kind].size();
+            std::vector<Tree>& all = roomy[i][kind];
+            all.insert(all.end(), found[i][kind].begin(), found[i][kind].end());
+            tile.count[kind] = (int)all.size();
+            for (const Tree& tree : all){
                 const float r = tree.height * 0.5f;
                 tile.lo = glm::min(tile.lo, tree.position - glm::vec3(r, 0.0f, r));
                 tile.hi = glm::max(tile.hi, tree.position + glm::vec3(r, tree.height, r));
@@ -241,8 +247,9 @@ void Trees::drawShadows(Shader& shader, glm::vec3 viewDirection, glm::vec3 light
         changed |= glm::distance(middle, glm::vec2(shadowCenter.x, shadowCenter.z)) < SHADOW_RADIUS + Village::CELL * 0.75f;
         break; // one per frame is enough
     }
-    changed |= enabled != wasEnabled;
+    changed |= enabled != wasEnabled || open != wasOpen;
     wasEnabled = enabled;
+    wasOpen = open;
 
     // most of it lies in front of the camera
     const glm::vec2 ahead(viewDirection.x, viewDirection.z);
@@ -281,9 +288,9 @@ void Trees::drawShadows(Shader& shader, glm::vec3 viewDirection, glm::vec3 light
         glBindVertexArray(entry.VAO);
         for (const Forest::Tile& tile : entry.forest.tiles)
             for (int kind = 0; kind < Forest::KINDS; ++kind)
-                if (tile.count[kind] && boxInFrustum(shadowMatrix, tile.lo, tile.hi)){
+                if (countOf(tile, kind) && boxInFrustum(shadowMatrix, tile.lo, tile.hi)){
                     shader.setInt("kind", kind);
-                    glDrawArraysInstancedBaseInstance(GL_TRIANGLES, models.getPictureFirst(), 6, tile.count[kind], tile.first[kind]);
+                    glDrawArraysInstancedBaseInstance(GL_TRIANGLES, models.getPictureFirst(), 6, countOf(tile, kind), tile.first[kind]);
                 }
     }
     glBindVertexArray(0);
@@ -326,7 +333,7 @@ void Trees::draw(Shader& shader, const glm::mat4& viewProj, bool reflected){
             if (!bound) glBindVertexArray(entry.VAO);
             bound = true;
             for (int kind = 0; kind < Forest::KINDS; ++kind){
-                const int count = std::min((int)std::ceil(tile.count[kind] * left(distance)), tile.count[kind]);
+                const int count = std::min((int)std::ceil(tile.count[kind] * left(distance)), countOf(tile, kind));
                 if (!count) continue;
                 shader.setInt("kind", kind);
                 shader.setFloat("total", (float)tile.count[kind]);
@@ -344,7 +351,7 @@ void Trees::drawModels(Shader& shader, const glm::mat4& viewProj){
         for (const Forest::Tile& tile : entry.forest.tiles){
             if (glm::distance(camera, glm::clamp(camera, tile.lo, tile.hi)) > DETAIL_DISTANCE || !boxInFrustum(viewProj, tile.lo, tile.hi)) continue;
             for (int kind = 0; kind < Forest::KINDS; ++kind)
-                for (int i = 0; i < tile.count[kind]; ++i){
+                for (int i = 0; i < countOf(tile, kind); ++i){
                     const Forest::Tree& tree = entry.forest.trees[tile.first[kind] + i];
                     if (glm::distance(camera, tree.position) > DETAIL_DISTANCE) continue;
                     const glm::vec3 r(tree.height * 0.5f, 0.0f, tree.height * 0.5f);
@@ -366,5 +373,21 @@ void Trees::drawModels(Shader& shader, const glm::mat4& viewProj){
         if (close[kind].empty()) continue;
         shader.setInt("kind", kind);
         glDrawArraysInstancedBaseInstance(GL_TRIANGLES, models.getFirst(kind), models.getCount(kind), (GLsizei)close[kind].size(), kind ? (GLuint)spruces : 0);
+    }
+}
+
+void Trees::findTrunks(glm::vec2 p, float within, std::vector<Boat::Obstacle>& obstacles) const{
+    if (!enabled) return;
+    for (const auto& [cell, entry] : entries){
+        for (const Forest::Tile& tile : entry.forest.tiles){
+            if (p.x < tile.lo.x - within || p.x > tile.hi.x + within || p.y < tile.lo.z - within || p.y > tile.hi.z + within) continue;
+            for (int kind = 0; kind < Forest::KINDS; ++kind){
+                for (int i = tile.first[kind]; i < tile.first[kind] + countOf(tile, kind); ++i){
+                    const Forest::Tree& t = entry.forest.trees[i];
+                    const glm::vec2 q(t.position.x, t.position.z);
+                    if (glm::distance(p, q) < within) obstacles.push_back({q, q, 0.10f + 0.022f * t.height});
+                }
+            }
+        }
     }
 }

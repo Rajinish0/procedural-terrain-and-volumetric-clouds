@@ -1,0 +1,163 @@
+#include "horse.h"
+#include "engine_consts.h"
+#include <glm/gtc/constants.hpp>
+#include <algorithm>
+#include <cmath>
+
+Horse::Horse(const std::string& directory, float waterHeight, std::function<float(glm::vec2)> ground)
+    :directory(directory), data(HorseModel::load(directory + "/horse.mesh")), pose(data.bones), waterHeight(waterHeight), ground(ground) {}
+
+glm::vec2 Horse::slopeAt(glm::vec2 p) const{
+    const float r = 0.9f;
+    return glm::vec2(ground(p + glm::vec2(r, 0.0f)) - ground(p - glm::vec2(r, 0.0f)),
+                     ground(p + glm::vec2(0.0f, r)) - ground(p - glm::vec2(0.0f, r))) / (2.0f * r);
+}
+
+bool Horse::canStand(glm::vec2 p) const{
+    return ground(p) > waterHeight + 0.4f && glm::length(slopeAt(p)) < 0.35f;
+}
+
+void Horse::place(glm::vec2 p, float degrees){
+    body = HorsePose::Body{};
+    body.heading = glm::radians(degrees);
+    body.position = {p.x, ground(p), p.y};
+    body.rider = ridden;
+    gas = wheel = wading = 0.0f;
+    placed = true;
+    pose.place(body, ground);
+    chase.reset();
+}
+
+void Horse::readKeys(GLFWwindow* window){
+    auto down = [window](int a, int b){ return glfwGetKey(window, a) == GLFW_PRESS || glfwGetKey(window, b) == GLFW_PRESS; };
+    steer((float)down(GLFW_KEY_W, GLFW_KEY_UP) - (float)down(GLFW_KEY_S, GLFW_KEY_DOWN),
+          (float)down(GLFW_KEY_D, GLFW_KEY_RIGHT) - (float)down(GLFW_KEY_A, GLFW_KEY_LEFT));
+}
+
+void Horse::update(float dt){
+    if (!placed || dt <= 0.0f) return;
+    // small equal steps, so it doesn't ride differently when the frame rate changes
+    dt = std::min(dt, 0.25f);
+    body.rider = ridden;
+    const int steps = (int)std::ceil(dt * 60.0f - 1e-3f);
+    for (int i = 0; i < steps; ++i) step(dt / steps);
+    gas = wheel = 0.0f;
+}
+
+float Horse::avoid() const{
+    if (body.speed < 1.0f) return 0.0f;
+    const glm::vec2 ahead(std::sin(body.heading), -std::cos(body.heading)), right(-ahead.y, ahead.x);
+    const float far = 2.0f + body.speed * 1.1f;
+    float push = 0.0f;
+    for (const Boat::Obstacle& o : obstacles){
+        const glm::vec2 way = 0.5f * (o.a + o.b) - glm::vec2(body.position.x, body.position.z);
+        const float along = glm::dot(way, ahead), across = glm::dot(way, right), room = o.radius + 0.9f;
+        if (along < 0.5f || along > far || std::fabs(across) > room || glm::distance(o.a, o.b) > 1.0f) continue;
+        push += (across > 0.0f ? -1.0f : 1.0f) * (1.0f - std::fabs(across) / room) * (1.0f - 0.7f * along / far);
+    }
+    return glm::clamp(push * 1.3f, -0.9f, 0.9f);
+}
+
+void Horse::step(float dt){
+    auto approach = [dt](float rate){ return 1.0f - std::exp(-rate * dt); };
+    const glm::vec2 ahead(std::sin(body.heading), -std::cos(body.heading));
+    glm::vec2 p(body.position.x, body.position.z);
+
+    // --- how fast it can be here
+    const glm::vec2 front = p + ahead * (0.9f + 0.10f * std::fabs(body.speed));
+    const float uphill = glm::dot(slopeAt(front), ahead);
+    wading = std::max(waterHeight - ground(p), 0.0f);
+    float fastest = MAX_SPEED * glm::clamp(1.0f - 1.15f * std::max(uphill - 0.12f, 0.0f) - 0.55f * std::max(-uphill - 0.30f, 0.0f), 0.14f, 1.0f);
+    fastest *= glm::mix(1.0f, 0.14f, glm::smoothstep(0.10f, 0.75f, wading));
+
+    // --- the longer you hold the key, the faster it gets
+    if (gas > 0.0f) body.speed += gas * glm::mix(2.6f, 1.5f, glm::smoothstep(1.0f, 7.0f, body.speed)) * dt;
+    else if (gas < 0.0f) body.speed = body.speed > 0.0f ? std::max(body.speed + gas * 6.5f * dt, 0.0f) : std::max(body.speed + gas * 1.5f * dt, -1.0f);
+    else if (body.speed > 0.0f) body.speed = std::max(body.speed - (0.7f + 0.10f * body.speed) * dt, 0.0f);
+    else body.speed = std::min(body.speed + 2.0f * dt, 0.0f);
+    if (body.speed > fastest) body.speed = std::max(body.speed - 7.0f * dt, fastest);
+
+    // --- it turns on the spot, and in the gallop only in wide curves
+    const float side = std::fabs(wheel) > 0.1f ? wheel : avoid();
+    const float sharpest = std::min(1.25f, 7.0f / std::max(std::fabs(body.speed), 0.1f));
+    body.turn += (side * sharpest - body.turn) * approach(5.0f);
+    body.heading = std::remainder(body.heading + body.turn * dt, glm::two_pi<float>());
+
+    glm::vec2 velocity = ahead * body.speed;
+    // it doesn't climb walls and doesn't jump down either: only the part of the way along the slope is left
+    const glm::vec2 next = p + (body.speed < 0.0f ? -ahead : ahead) * 1.1f, slope = slopeAt(next);
+    const float steep = glm::length(slope);
+    if (steep > 0.6f){
+        const glm::vec2 up = slope / steep;
+        const float into = glm::dot(velocity, up);
+        const float refused = glm::smoothstep(STEEPEST - 0.2f, STEEPEST, steep) * (into > 0.0f ? 1.0f : glm::smoothstep(STEEPEST, STEEPEST + 0.3f, steep));
+        velocity -= up * into * refused;
+    }
+    // the same where the water gets too deep
+    const float depth = waterHeight - ground(next);
+    if (depth > DEEPEST - 0.2f && steep > 1e-3f){
+        const glm::vec2 down = -slope / steep;
+        const float into = std::max(glm::dot(velocity, down), 0.0f);
+        velocity -= down * into * glm::smoothstep(DEEPEST - 0.2f, DEEPEST, depth);
+    }
+    const float left = glm::dot(velocity, ahead);
+    if (std::fabs(left) < std::fabs(body.speed)) body.speed += (left - body.speed) * approach(9.0f);
+    body.position.x += velocity.x * dt;
+    body.position.z += velocity.y * dt;
+    collide();
+
+    // --- on the ground
+    p = {body.position.x, body.position.z};
+    const glm::vec2 now(std::sin(body.heading), -std::cos(body.heading)), right(-now.y, now.x);
+    const float f = ground(p + now * 0.5f), b = ground(p - now * 0.5f), r = ground(p + right * 0.35f), l = ground(p - right * 0.35f);
+    const float height = 0.25f * (f + b + r + l);
+    body.position.y += (height - body.position.y) * approach(14.0f);
+    if (std::fabs(height - body.position.y) > 0.5f) body.position.y = height;
+    body.slope += (glm::clamp(std::atan(f - b), -0.8f, 0.8f) - body.slope) * approach(9.0f);
+    body.tilt  += (glm::clamp(std::atan((l - r) / 0.7f), -0.5f, 0.5f) - body.tilt) * approach(9.0f);
+
+    pose.update(dt, body, ground);
+}
+
+void Horse::collide(){
+    const glm::vec2 ahead(std::sin(body.heading), -std::cos(body.heading));
+    for (const Boat::Obstacle& o : obstacles){
+        for (float along : {1.25f, 0.55f, -0.10f, -0.75f}){
+            const glm::vec2 p = glm::vec2(body.position.x, body.position.z) + ahead * along, line = o.b - o.a;
+            const float t = glm::clamp(glm::dot(p - o.a, line) / std::max(glm::dot(line, line), 1e-4f), 0.0f, 1.0f);
+            const glm::vec2 away = p - (o.a + line * t);
+            const float distance = glm::length(away), closest = o.radius + (along > 1.0f ? 0.25f : 0.42f);
+            if (distance >= closest || distance < 1e-4f) continue;
+            const glm::vec2 normal = away / distance;
+            body.position.x += normal.x * std::min(closest - distance, 0.3f);
+            body.position.z += normal.y * std::min(closest - distance, 0.3f);
+            const float into = -glm::dot(ahead, normal);
+            if (into * body.speed > 0.0f) body.speed *= 1.0f - 0.35f * std::fabs(into) * std::fabs(into);
+        }
+    }
+}
+
+glm::vec3 Horse::getGroundNormal() const{
+    const glm::vec2 s = slopeAt({body.position.x, body.position.z});
+    return glm::normalize(glm::vec3(-s.x, 1.0f, -s.y));
+}
+
+void Horse::moveCamera(Camera& camera, GLFWwindow* window, float dt){
+    const glm::vec3 nose = getDirection();
+    if (dt <= 0.0f || std::fabs(cameraHeight - body.position.y) > 6.0f) cameraHeight = body.position.y;
+    cameraHeight += (body.position.y - cameraHeight) * (1.0f - std::exp(-6.0f * dt)); // without the bumps
+    const glm::vec3 target(body.position.x, cameraHeight + 1.95f, body.position.z);
+    chase.follow(camera, window, target, std::atan2(nose.z, nose.x), glm::radians(-9.0f) + 0.45f * body.slope,
+                 5.4f, glm::clamp(body.speed * 0.13f, 0.0f, 1.7f), 2.4f, dt);
+    if (window && glfwGetKey(window, GLFW_KEY_C) == GLFW_PRESS)
+        ChaseCamera::lookFrom(camera, target - Y_AXIS * 0.4f, nose * 4.2f - glm::cross(nose, Y_AXIS) * 2.6f + Y_AXIS * 0.3f);
+
+    const float height = std::max(ground({camera.position.x, camera.position.z}), waterHeight);
+    camera.position.y = std::max(camera.position.y, height + 0.7f);
+}
+
+void Horse::draw(Shader& shader){
+    if (!placed) return;
+    if (!model) model = std::make_unique<HorseModel>(directory, data);
+    model->draw(shader, HorsePose::getModel(body), pose.getMatrices(), pose.getHair(), body.rider);
+}

@@ -42,7 +42,7 @@ public:
     void setLighting(const Lighting& lighting);
 
     // start is how far behind the middle of the vehicle its shadow begins
-    void setVehicleShadow(const VehicleShadow& shadow, float start, bool onWater);
+    void setVehicleShadow(const VehicleShadow& shadow);
 
     // see Weather::getBolt
     void setBolt(const std::vector<Weather::Segment>& bolt);
@@ -55,8 +55,7 @@ private:
     GLuint compT = 0, cloudT = 0, cloudDistT = 0, fogT = 0;
     glm::ivec2 size = glm::ivec2(0), halfSize = glm::ivec2(0);
     void resize(glm::ivec2 size);
-    float planeShadowSize = REngine::PLANE_SHADOW_SIZE, planeShadowStart = 5.5f;
-    bool planeShadowOnWater = false;
+    float planeShadowSize = REngine::PLANE_SHADOW_SIZE;
     float storm = 0.0f;
     ComputeShader compositeShader{"shaders/composite.glsl"};
     glm::vec3 boundingRectDims;
@@ -70,7 +69,7 @@ private:
            detailTextureId,
            shapeTextureId;
     Plane plane;
-    GLuint planeShadowT = 0;
+    GLuint planeShadowT = 0, planeShadowDepthT = 0;
     glm::mat4 planeShadowMat = glm::mat4(1.0f);
 
     // fills the three noise textures with shaders/cloud_noise.glsl

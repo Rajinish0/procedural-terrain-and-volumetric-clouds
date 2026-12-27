@@ -7,7 +7,6 @@ Airplane::Airplane(const AirplaneParameters &params)
       audioMgr(params.audioManager), packetSound(params.packetSound), engineSound(params.aircraftSound)
     {
         applyForce(glm::vec3(0.0f, 0.0, -1.0f));
-        if (audioMgr) audioMgr->play2D(engineSound, true);
     }
 
 void Airplane::update(float dt)
@@ -138,7 +137,10 @@ void Airplane::updateCamera(float dt){
 }
 
 void Airplane::setEngineSound(float volume, float pitch){
-    if (audioMgr) audioMgr->setLoop(engineSound, volume, pitch);
+    if (!audioMgr || (!enginePlaying && volume <= 0.0f)) return; // silent until somebody needs it
+    if (!enginePlaying) audioMgr->play2D(engineSound, true);
+    enginePlaying = true;
+    audioMgr->setLoop(engineSound, volume, pitch);
 }
 
 void Airplane::bindOnDrop(std::function<void()> func){

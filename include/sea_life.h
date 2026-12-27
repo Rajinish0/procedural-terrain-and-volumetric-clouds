@@ -29,7 +29,8 @@ public:
         float heading, roll;
     };
     // SHEET: a piece of thrown up water that tears apart
-    enum Water {DROP, MIST, SHEET};
+    // DUST: from the hooves of the horse
+    enum Water {DROP, MIST, SHEET, DUST};
     struct Drop{
         glm::vec3 position; float size, alpha; glm::vec3 velocity;
         float t, water, seed; // t: 0..1, how much of its life is over
@@ -60,6 +61,8 @@ public:
     void apply(Shader& waterShader) const;
 
     void spray(const Jet& jet);
+    // a hoof in shallow water, or on dry sand
+    void step(glm::vec3 p, glm::vec2 velocity, float strength, bool inWater);
     void addSound(Sound sound) { sounds.push_back(sound); }
 
     bool hear(Sound& sound);

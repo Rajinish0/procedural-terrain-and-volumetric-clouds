@@ -32,6 +32,7 @@ CloudSystem::CloudSystem(Camera& camera,
     setLighting(Lighting{});
     compositeShader.setInt("planeShadow", 8);
     compositeShader.setInt("fogTexture", 9);
+    compositeShader.setInt("planeShadowDepth", 10);
     }
 
 // the clouds are marched at half resolution and upscaled in the composite pass
@@ -82,10 +83,9 @@ void CloudSystem::setLighting(const Lighting& lighting){
     }
 }
 
-void CloudSystem::setVehicleShadow(const VehicleShadow& shadow, float start, bool onWater){
+void CloudSystem::setVehicleShadow(const VehicleShadow& shadow){
     planeShadowSize = shadow.getSize();
-    planeShadowStart = start;
-    planeShadowOnWater = onWater;
+    planeShadowDepthT = shadow.getDepth();
     planeShadowT = shadow.getTexture();
     planeShadowMat = shadow.getMatrix();
 }
@@ -107,6 +107,7 @@ void CloudSystem::update(const FrameBuffer& scene){
     bind(7, GL_TEXTURE_2D, cloudDistT);
     bind(8, GL_TEXTURE_2D, planeShadowT);
     bind(9, GL_TEXTURE_2D, fogT);
+    bind(10, GL_TEXTURE_2D, planeShadowDepthT);
 
     auto dispatch = [](glm::ivec2 size){
         glDispatchCompute((size.x + 15) / 16, (size.y + 15) / 16, 1);
@@ -122,8 +123,6 @@ void CloudSystem::update(const FrameBuffer& scene){
     setSharedUniforms(compositeShader);
     compositeShader.setMatrix("planeShadowMat", planeShadowMat);
     compositeShader.setFloat("planeShadowSize", planeShadowSize);
-    compositeShader.setFloat("planeShadowStart", planeShadowStart);
-    compositeShader.setBool("planeShadowOnWater", planeShadowOnWater);
     glBindImageTexture(0, compT, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
     dispatch(size);
 }

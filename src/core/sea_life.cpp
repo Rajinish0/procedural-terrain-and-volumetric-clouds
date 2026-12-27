@@ -384,6 +384,31 @@ void SeaLife::add(Drop d, Water water, float dense){
     drops.push_back(d);
 }
 
+void SeaLife::step(glm::vec3 p, glm::vec2 velocity, float strength, bool inWater){
+    const int count = (int)((inWater ? 46.0f : 7.0f) * strength + random(0.0f, 1.0f));
+    for (int i = 0; i < count; ++i){
+        Drop d{};
+        const float a = random(0.0f, glm::two_pi<float>()), out = random(0.2f, 1.0f);
+        d.position = p + glm::vec3(std::cos(a), 0.0f, std::sin(a)) * 0.08f;
+        if (inWater){
+            d.velocity = glm::vec3(std::cos(a) * out * 1.3f + velocity.x * 0.35f, random(0.8f, 2.8f) * (0.5f + 0.7f * strength), std::sin(a) * out * 1.3f + velocity.y * 0.35f);
+            d.life = 0.9f;
+            const bool sheet = i % 4 == 0;
+            d.start = sheet ? random(0.03f, 0.07f) : random(0.004f, 0.012f);
+            d.growth = sheet ? 0.14f : 0.0f;
+            if (sheet) d.life = 0.45f;
+            add(d, sheet ? SHEET : DROP, 0.6f);
+        }
+        else {
+            d.velocity = glm::vec3(std::cos(a) * out * 0.7f + velocity.x * 0.12f, random(0.3f, 1.0f), std::sin(a) * out * 0.7f + velocity.y * 0.12f);
+            d.start = 0.08f;
+            d.growth = random(0.30f, 0.60f);
+            d.life = random(0.7f, 1.5f);
+            add(d, DUST, 0.26f * strength);
+        }
+    }
+}
+
 // warm breath in the cold air
 void SeaLife::blow(glm::vec3 p, glm::vec2 forwards, float strength, float dt){
     const int count = (int)(260.0f * strength * dt + random(0.0f, 1.0f));

@@ -1,0 +1,11 @@
+hoof_hard, hoof_soft, hoof_water, saddle: made of real recordings in the public domain
+(CC0, https://creativecommons.org/publicdomain/zero/1.0/), played lower, with less of the high tones and a longer thud
+
+by Joseph Sardin, BigSoundBank.com:
+hoof_hard  : https://bigsoundbank.com/horse-steps-on-concrete-s0496.html
+hoof_soft  : https://bigsoundbank.com/pas-cheval-chemin-s1854.html
+             and the grass from https://bigsoundbank.com/horse-trotting-tall-grass-s1852.html
+hoof_water : https://bigsoundbank.com/shoes-in-the-water-s0690.html and the thud of hoof_soft
+
+by craigsmith, Freesound.org:
+saddle     : https://freesound.org/people/craigsmith/sounds/481831/

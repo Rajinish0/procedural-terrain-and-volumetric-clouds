@@ -1,4 +1,5 @@
 #include "audio_manager.h"
+#include <chrono>
 #include <iostream>
 
 AudioManager::AudioManager()
@@ -20,20 +21,19 @@ bool AudioManager::initOpenAL(){
         return false;
     }
 
+    if (alcIsExtensionPresent(this->device, "ALC_SOFT_device_clock"))
+        getInteger64 = (LPALCGETINTEGER64VSOFT)alcGetProcAddress(this->device, "alcGetInteger64vSOFT");
+    if (alIsExtensionPresent("AL_SOFT_source_start_delay"))
+        playAtTime = (LPALSOURCEPLAYATTIMESOFT)alGetProcAddress("alSourcePlayAtTimeSOFT");
     return true;
 }
 
-void AudioManager::play2D(const std::string &filename, bool loop){
-
-    if (!this->isReady){
-        std::cerr << "Can't play audio; openAL was not initialized correctly" << std::endl;
-        return;
-    }
+bool AudioManager::load(const std::string &filename, ALuint buffer){
     SF_INFO sfinfo;
     SNDFILE* sndfile = sf_open(filename.c_str(), SFM_READ, &sfinfo);
     if (!sndfile){
         std::cerr << "Failed to open audio file " << filename << std::endl;
-        return;
+        return false;
     }
     //im going to assume 16 bit format for now
     ALenum format;
@@ -45,7 +45,8 @@ void AudioManager::play2D(const std::string &filename, bool loop){
     }
     else{
         std::cerr << "unsupported num of channels in file " << filename << std::endl;
-        return;
+        sf_close(sndfile);
+        return false;
     }
 
     // std::cout << "FRAMES: " << sfinfo.frames << std::endl;
@@ -59,10 +60,23 @@ void AudioManager::play2D(const std::string &filename, bool loop){
     sf_read_short(sndfile, bufferData.data(), bufferData.size());
     sf_close(sndfile);
 
+    alBufferData(buffer, format, bufferData.data(), bufferData.size() * sizeof(ALshort), sfinfo.samplerate);
+    return true;
+}
 
+void AudioManager::play2D(const std::string &filename, bool loop){
+
+    if (!this->isReady){
+        std::cerr << "Can't play audio; openAL was not initialized correctly" << std::endl;
+        return;
+    }
     ALuint *buffer = new ALuint;
     alGenBuffers(1, buffer);
-    alBufferData(*buffer, format, bufferData.data(), bufferData.size() * sizeof(ALshort), sfinfo.samplerate);
+    if (!load(filename, *buffer)){
+        alDeleteBuffers(1, buffer);
+        delete buffer;
+        return;
+    }
 
     ALuint *source = new ALuint;
     alGenSources(1, source);
@@ -76,13 +90,40 @@ void AudioManager::play2D(const std::string &filename, bool loop){
     alSourcePlay(*source);
 }
 
-void AudioManager::playOnce(const std::string &filename, float volume, float pitch){
-    const size_t before = currentPlaying.size();
-    play2D(filename);
-    if (currentPlaying.size() == before) return; // it couldn't be loaded
-    ALuint source = *std::get<1>(currentPlaying.back());
+// The clock of the sound card only moves when it needs the next few milliseconds of sound, so the real
+// time is measured with the one of the computer
+ALint64SOFT AudioManager::now(){
+    const ALint64SOFT time = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    ALint64SOFT clock = 0;
+    getInteger64(this->device, ALC_DEVICE_CLOCK_SOFT, 1, &clock);
+    const ALint64SOFT offset = clock - time;
+    if (offset > clockOffset || clockOffset - offset > 100000000) clockOffset = offset;
+    else clockOffset -= 20000; // they don't run at exactly the same speed
+    return time + clockOffset;
+}
+
+void AudioManager::playOnce(const std::string &filename, float volume, float pitch, float delay){
+    if (!this->isReady) return;
+    auto it = buffers.find(filename);
+    if (it == buffers.end()){
+        ALuint buffer;
+        alGenBuffers(1, &buffer);
+        if (!load(filename, buffer)){
+            alDeleteBuffers(1, &buffer);
+            buffer = 0; // it isn't tried again
+        }
+        it = buffers.emplace(filename, buffer).first;
+    }
+    if (!it->second) return;
+
+    ALuint source;
+    alGenSources(1, &source);
+    alSourcei(source, AL_BUFFER, it->second);
     alSourcef(source, AL_GAIN, volume);
     alSourcef(source, AL_PITCH, pitch);
+    playing.push_back(source);
+    if (delay > 0.0f && playAtTime && getInteger64) playAtTime(source, now() + (ALint64SOFT)(delay * 1e9));
+    else alSourcePlay(source);
 }
 
 void AudioManager::setLoop(const std::string &filename, float volume, float pitch){
@@ -93,6 +134,14 @@ void AudioManager::setLoop(const std::string &filename, float volume, float pitc
 }
 
 void AudioManager::update(){
+    for (size_t i = 0; i < playing.size();){
+        ALint state;
+        alGetSourcei(playing[i], AL_SOURCE_STATE, &state);
+        if (state != AL_STOPPED){ ++i; continue; }
+        alDeleteSources(1, &playing[i]);
+        playing[i] = playing.back();
+        playing.pop_back();
+    }
     auto it = currentPlaying.begin();
     ALint state;
     ALuint *source;
@@ -118,6 +167,8 @@ void AudioManager::update(){
 }
 
 AudioManager::~AudioManager(){
+    for (ALuint source : playing) alDeleteSources(1, &source);
+    for (const auto& [name, buffer] : buffers) if (buffer) alDeleteBuffers(1, &buffer);
     for (auto it = currentPlaying.begin(); it != currentPlaying.end(); ++it){
         ALuint* source = std::get<1>(*it);
         ALuint* buffer = std::get<0>(*it);

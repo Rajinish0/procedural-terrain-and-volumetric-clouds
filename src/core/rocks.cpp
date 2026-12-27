@@ -275,3 +275,18 @@ void Rocks::drawShadows(const glm::mat4& viewProj){
 void Rocks::draw(const glm::mat4& viewProj, bool reflected){
     drawTiles(viewProj, reflected ? REFLECTION_DISTANCE : VIEW_DISTANCE, reflected ? 0 : -1);
 }
+
+void Rocks::findBoulders(glm::vec2 p, float within, std::vector<Boat::Obstacle>& obstacles) const{
+    if (!enabled) return;
+    for (const auto& [cell, entry] : entries){
+        for (const Boulders::Tile& tile : entry.boulders.tiles){
+            if (p.x < tile.lo.x - within || p.x > tile.hi.x + within || p.y < tile.lo.z - within || p.y > tile.hi.z + within) continue;
+            for (int i = tile.first; i < tile.first + tile.count; ++i){
+                const Boulders::Rock& r = entry.boulders.rocks[i];
+                if (r.size < 0.38f) break; // the big ones are first
+                const glm::vec2 q(r.position.x, r.position.z);
+                if (glm::distance(p, q) < within + r.size) obstacles.push_back({q, q, r.size * 0.85f});
+            }
+        }
+    }
+}

@@ -12,9 +12,9 @@ You start in a boat and carry packages from village to village, by day, in the m
 
 | Key | |
 |---|---|
-| W, A, S, D | sail or fly |
+| W, A, S, D | sail, ride or fly |
 | Down, Up | nose of the seaplane up or down. W and Down take off from the water, S slows down to land on it |
-| B | change between the boat and the airplane |
+| B | change from the boat to the horse to the airplane |
 | Space | load and unload at a pier, or drop a package from the airplane |
 | R | start or stop the rain |
 | N | skip to the night or to the next day |

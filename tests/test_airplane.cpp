@@ -38,13 +38,25 @@ protected:
 GLFWwindow *EmptyContext::window = nullptr;
 
 TEST_F(AirplaneTest, InitializesWithCorrectDefaults) {
-    EXPECT_CALL(*mockAudio, play2D(AIRCRAFT_SOUND, true)).Times(1);
+    EXPECT_CALL(*mockAudio, play2D(AIRCRAFT_SOUND, true)).Times(0);
     Airplane airplane = createAirplane();
     EXPECT_EQ(airplane.getTotalForce().z < 0.0f, true);
 }
 
-TEST_F(AirplaneTest, DropPackageAddsPacket) {
+// it used to roar while the game was still loading
+TEST_F(AirplaneTest, EngineIsSilentUntilItIsNeeded) {
+    EXPECT_CALL(*mockAudio, play2D(AIRCRAFT_SOUND, true)).Times(0);
+    Airplane airplane = createAirplane();
+    airplane.setEngineSound(0.0f, 1.0f);
+    ::testing::Mock::VerifyAndClearExpectations(mockAudio.get());
+
     EXPECT_CALL(*mockAudio, play2D(AIRCRAFT_SOUND, true)).Times(1);
+    airplane.setEngineSound(0.5f, 1.0f);
+    airplane.setEngineSound(0.0f, 1.0f);
+    airplane.setEngineSound(1.0f, 1.0f);
+}
+
+TEST_F(AirplaneTest, DropPackageAddsPacket) {
     EXPECT_CALL(*mockAudio, play2D(AIRDROP_SOUND, false)).Times(1);
     Airplane airplane = createAirplane();
 

@@ -20,8 +20,7 @@ uniform float far;
 uniform sampler2D planeShadow;      // silhouette of the airplane seen from the sun, in alpha
 uniform mat4 planeShadowMat;
 uniform float planeShadowSize;
-uniform float planeShadowStart;     // closer than this it is the airplane itself, or the boat
-uniform bool planeShadowOnWater;
+uniform sampler2D planeShadowDepth; // where the airplane ends along the light, 0 outside
 uniform vec3 lampPos[3];
 uniform vec3 lampColor[3];
 uniform float time;
@@ -78,9 +77,18 @@ float cloudShadow(vec3 p){
 float airplaneShadow(vec3 p){
     vec3 q = (planeShadowMat * vec4(p, 1.0)).xyz;
     float behind = q.z * planeShadowSize; // distance from the airplane along the light
-    // almost every pixel stops here. The airplane doesn't shadow itself
-    float closest = planeShadowOnWater && p.y < fogBottom + 0.4 ? 0.0 : planeShadowStart;
-    if (max(abs(q.x), abs(q.y)) > 1.4 || behind < closest) return 1.0;
+    // almost every pixel stops here
+    if (max(abs(q.x), abs(q.y)) > 1.4 || q.z < -1.0) return 1.0;
+
+    // the airplane doesn't shadow itself, also not at its edges
+    if (q.z < 1.0){
+        float texel = 1.5 / float(textureSize(planeShadowDepth, 0).x), end = 0.0;
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x)
+                end = max(end, textureLod(planeShadowDepth, q.xy * 0.5 + 0.5 + vec2(x, y) * texel, 0.0).r);
+        if (behind < (end * 2.0 - 1.0) * planeShadowSize + 0.05) return 1.0;
+        behind = max(behind, 0.0);
+    }
 
     // the sun is a disc and not a point, so the edges get softer with the distance
     float radius = (0.02 + behind * 0.0047) / (2.0 * planeShadowSize);

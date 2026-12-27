@@ -78,6 +78,29 @@ TEST(ForestTest, NoTreesInHousesOrOnPaths) {
     EXPECT_GT(villages, 3);
 }
 
+TEST(ForestTest, OpenForestHasRoomForAHorse) {
+    size_t all = 0, left = 0;
+    for (const auto& f : someForests()) {
+        std::vector<glm::vec2> open;
+        for (const auto& tile : f.forest.tiles) {
+            for (int k = 0; k < Forest::KINDS; ++k) {
+                ASSERT_LE(tile.open[k], tile.count[k]);
+                for (int i = 0; i < tile.open[k]; ++i) {
+                    const auto& t = f.forest.trees[tile.first[k] + i];
+                    open.push_back({t.position.x, t.position.z});
+                }
+            }
+        }
+        for (size_t i = 0; i < open.size(); ++i)
+            for (size_t j = 0; j < i; ++j) ASSERT_GE(glm::distance(open[i], open[j]), Forest::ROOM - 0.01f);
+        all += f.forest.trees.size();
+        left += open.size();
+    }
+    std::cout << left << " of " << all << " trees" << std::endl;
+    EXPECT_LT(left, all / 2);
+    EXPECT_GT(left, all / 20); // but it is still a forest
+}
+
 TEST(ForestTest, TilesContainTheirTrees) {
     for (const auto& f : someForests()) {
         const glm::vec2 lo = glm::vec2(f.cell) * Village::CELL, hi = lo + Village::CELL;

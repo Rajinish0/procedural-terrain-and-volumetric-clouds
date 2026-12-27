@@ -1,0 +1,54 @@
+#ifndef HORSE_MODEL_H
+#define HORSE_MODEL_H
+
+#include <glad/glad.h>
+#include <glm/glm.hpp>
+#include <cstdint>
+#include <string>
+#include <vector>
+#include "shader.h"
+
+/*
+The horse with its saddle and its rider, a mesh that bends with the bones of HorsePose.
+See models/horse/Read-Me.txt for where it comes from.
+*/
+class HorseModel{
+public:
+    static constexpr int MAX_BONES = 56; // see horse_v.glsl
+
+    struct Bone{
+        std::string name;
+        int parent;         // -1 for the first ones
+        glm::vec3 position; // of the joint while it stands still. It looks towards -z, the ground is at 0
+    };
+    struct Vertex{
+        glm::vec3 position, normal;
+        glm::vec2 uv;
+        glm::u8vec4 bones, weights;
+        float layer; // coat, hair, saddle and clothes, eyes, metal. See horse_f.glsl
+    };
+    struct Data{
+        std::vector<Bone> bones;
+        std::vector<Vertex> vertices;
+        std::vector<uint16_t> indices;
+        int horse = 0; // that many indices belong to the horse, the others to the rider
+    };
+
+    // no OpenGL needed. Empty when there is no such file
+    static Data load(const std::string& path);
+
+    HorseModel(const std::string& directory, const Data& data);
+    ~HorseModel();
+    HorseModel(const HorseModel&) = delete;
+    HorseModel& operator=(const HorseModel&) = delete;
+
+    // the shader has to be in use, with its matrices set. bones: see HorsePose::getMatrices,
+    // hair: how far the tips of the mane and the tail are away from where they hang, in the model
+    void draw(Shader& shader, const glm::mat4& model, const std::vector<glm::mat4>& bones, glm::vec3 hair, bool rider) const;
+
+private:
+    GLuint VAO = 0, buffers[2] = {}, colors = 0, normals = 0;
+    int horse = 0, all = 0;
+};
+
+#endif

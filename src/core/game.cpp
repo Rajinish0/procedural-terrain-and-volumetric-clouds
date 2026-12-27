@@ -50,7 +50,7 @@ namespace game {
 
 		const glm::vec3 player = params->terrainSystem.getPlayerPos();
 		glm::vec2 p = {player.x, player.z};
-		if (hasTarget && !params->terrainSystem.isSailing() && glm::length2(p - targetCoords) < params->distThresholdSqr && 
+		if (hasTarget && params->terrainSystem.isFlying() && glm::length2(p - targetCoords) < params->distThresholdSqr && 
 			this->dropped)
 		{
 			hasTarget = false;
@@ -81,7 +81,7 @@ namespace game {
 		startTime += dt;
 		// the villages around are built first. Without any pier it is the airplane
 		if (world.villages.busy() && startTime < 20.0f) return;
-		if (!world.setSailing(true) && startTime < 3.0f) return;
+		if (!world.setVehicle(DynamicSystem::BOAT) && startTime < 3.0f) return;
 		starting = world.waiting = false;
 		switching = ARRIVING;
 		darkTime = 0.0f;
@@ -103,20 +103,20 @@ namespace game {
 			rainPlaying = true;
 		}
 		// the engine of the airplane is much louder
-		if (rainPlaying) audio->setLoop("audio/rain.wav", weather.getRain() * Weather::rainAt(params->camera.position.y, params->cloudSystem.getCloudBottom()) * (world.isSailing() ? 0.5f : 0.3f), 1.0f);
+		if (rainPlaying) audio->setLoop("audio/rain.wav", weather.getRain() * Weather::rainAt(params->camera.position.y, params->cloudSystem.getCloudBottom()) * (world.isFlying() ? 0.3f : 0.5f), 1.0f);
 	}
 
 	// horns of the ships, whales and dolphins
 	void Game::playSeaSounds(){
 		DynamicSystem& world = params->terrainSystem;
 		IAudioManager* audio = params->audio.get();
-		auto play = [&](const char* file, glm::vec3 from, float volume, float pitch, float reach){
+		auto play = [&](const char* file, glm::vec3 from, float volume, float pitch, float reach, float delay = 0.0f){
 			const float distance = glm::distance(from, params->camera.position) / reach;
-			volume *= (world.isSailing() ? 1.0f : 0.4f) / (1.0f + distance * distance);
-			if (audio && volume > 0.02f) audio->playOnce(file, volume, pitch);
+			volume *= (world.isFlying() ? 0.4f : 1.0f) / (1.0f + distance * distance);
+			if (audio && volume > 0.02f) audio->playOnce(file, volume, pitch, delay);
 		};
 		// the floats of the airplane, all the time while they glide over the water
-		const float rushing = !world.isSailing() && !starting ? params->airplane.floats.getRushing() * brightness : 0.0f;
+		const float rushing = world.isFlying() && !starting ? params->airplane.floats.getRushing() * brightness : 0.0f;
 		if (audio && !glidePlaying && rushing > 0.0f){
 			audio->play2D("audio/glide.wav", true);
 			glidePlaying = true;
@@ -125,6 +125,26 @@ namespace game {
 
 		Traffic::Horn horn;
 		while (world.traffic.hear(horn)) play("audio/horn.wav", horn.position, 0.9f, horn.pitch, 110.0f);
+		DynamicSystem::HoofSound hoof;
+		while (world.hear(hoof)){
+			// many recordings for every ground, never the same one twice in a row
+			static const char* names[] = {"soft", "hard", "water"};
+			static const int counts[] = {8, 8, 6};
+			static int last = 0;
+			const int count = counts[hoof.ground];
+			last = (last + 1 + std::rand() % (count - 1)) % count;
+			const std::string file = std::string("audio/hoof_") + names[hoof.ground] + std::to_string(last + 1) + ".wav";
+			const float pitch = (hoof.ground == DynamicSystem::HoofSound::WATER ? 0.92f : 0.94f) + 0.12f * (float)std::rand() / RAND_MAX;
+			// All of them come a little later than they are seen, but exactly in the rhythm of the legs and not in the one of the pictures
+			const float delay = std::max(0.06f - hoof.ago, 0.001f);
+			play(file.c_str(), hoof.position, 0.18f + 0.47f * hoof.volume, pitch, 14.0f, delay);
+			// the leather of the saddle
+			static int quiet = 0;
+			if (--quiet < 0){
+				quiet = 2 + std::rand() % 5;
+				play(("audio/saddle" + std::to_string(1 + std::rand() % 5) + ".wav").c_str(), hoof.position, 0.10f + 0.08f * hoof.volume, 0.9f + 0.2f * (float)std::rand() / RAND_MAX, 14.0f, delay + 0.05f);
+			}
+		}
 		SeaLife::Sound sound;
 		while (world.seaLife.hear(sound)){
 			if (sound.kind == SeaLife::Sound::BLOW) play("audio/blow.wav", sound.position, 0.9f * sound.volume, 1.0f, 45.0f);
@@ -199,6 +219,14 @@ namespace game {
 		lighting.flareColor = glm::vec3(0.16f, 1.0f, 0.30f) * 2.2f * flicker * glm::smoothstep(0.0f, 0.15f, t) * glm::smoothstep(12.0f, 9.0f, t);
 	}
 
+	// first the boat, then the horse, then the airplane
+	DynamicSystem::Vehicle Game::nextVehicle(int steps) const{
+		static const DynamicSystem::Vehicle order[] = {DynamicSystem::BOAT, DynamicSystem::HORSE, DynamicSystem::AIRPLANE};
+		int now = 0;
+		while (order[now] != params->terrainSystem.getVehicle()) ++now;
+		return order[(now + steps) % DynamicSystem::VEHICLES];
+	}
+
 	void Game::switchVehicle(){
 		if (switching == NOT && !starting) switching = LEAVING;
 	}
@@ -208,7 +236,9 @@ namespace game {
 		if (switching == LEAVING){
 			brightness = std::max(brightness - dt * 4.0f, 0.0f);
 			if (brightness > 0.0f) return;
-			world.setSailing(!world.isSailing()); // or it stays, when there is no pier around
+			// Or it takes the next one, when there is no pier or no land around
+			for (int i = 1; i < DynamicSystem::VEHICLES; ++i)
+				if (world.setVehicle(nextVehicle(i))) break;
 			switching = ARRIVING;
 			darkTime = 0.0f;
 		}
@@ -225,7 +255,7 @@ namespace game {
 			const float power = std::fabs(world.boat.getEngine());
 			params->airplane.setEngineSound(0.25f + 0.35f * power, 0.40f + 0.22f * power);
 		}
-		else if (starting) params->airplane.setEngineSound(0.0f, 0.4f);
+		else if (starting || world.isRiding()) params->airplane.setEngineSound(0.0f, 0.4f);
 		else if (params->airplane.isFloating() && params->airplane.flight.realistic){
 			const float power = std::min(params->airplane.flight.getEngine() * 2.0f, 1.0f);
 			params->airplane.setEngineSound(0.3f + 0.7f * power, 0.55f + 0.45f * power);
@@ -247,7 +277,7 @@ namespace game {
 		Lighting lighting = Lighting::at(clock.getPhase());
 		lighting.time = std::fmod((float)glfwGetTime(), 1000.0f);
 		// from the boat you look through all of it and not down on it
-		lighting.fog = fog * Lighting::mist(clock.getPhase()) * (params->terrainSystem.isSailing() ? 0.55f : 1.0f);
+		lighting.fog = fog * Lighting::mist(clock.getPhase()) * (params->terrainSystem.isFlying() ? 1.0f : 0.55f);
 		lighting.fogBottom = params->terrainSystem.waterHeight;
 		const bool sailing = params->terrainSystem.isSailing();
 		lighting.addAurora(aurora);
@@ -258,10 +288,10 @@ namespace game {
 		lighting.flash = weather.getFlash();
 		lighting.strikePos = weather.getStrikePos();
 		if (sailing) params->terrainSystem.boat.addLights(lighting);
-		else params->airplane.addLights(lighting);
+		else if (params->terrainSystem.isFlying()) params->airplane.addLights(lighting);
 		params->terrainSystem.villages.addLights(lighting);
 		addFlare(lighting);
-		if (hasTarget && showTarget){
+		if (hasTarget && showTarget && !params->terrainSystem.isRiding()){
 			const glm::vec3 p = params->terrainSystem.getPlayerPos();
 			const float nearby = sailing ? 14.0f : 70.0f;
 			lighting.targetPos = pointer;
@@ -275,7 +305,7 @@ namespace game {
 		const glm::ivec2 scene = glm::max(glm::ivec2(glm::vec2(windowSize) * resolution + 0.5f), glm::ivec2(16));
 		fbo.resize(scene.x, scene.y);
 		params->terrainSystem.draw(fbo);
-		params->cloudSystem.setVehicleShadow(params->terrainSystem.getShadow(), sailing ? 4.5f : 5.5f, sailing);
+		params->cloudSystem.setVehicleShadow(params->terrainSystem.getShadow());
 		params->cloudSystem.update(fbo);
 
 		// the scene can have fewer pixels than the window
@@ -306,7 +336,9 @@ namespace game {
 		const glm::vec2 player(pos.x, pos.z), way = glm::vec2(pointer.x, pointer.z) - player;
 		const float distance = glm::length(way);
 
-		if (hasTarget && !params->terrainSystem.isSailing() && glm::length2(player - targetCoords) < params->distThresholdSqr)
+		// on the horse you just ride around
+		const bool hasTarget = this->hasTarget && !params->terrainSystem.isRiding();
+		if (hasTarget && params->terrainSystem.isFlying() && glm::length2(player - targetCoords) < params->distThresholdSqr)
 			params->textRenderer.renderText(textShader, "DROP HERE", width * 0.5f, 20.0f,
 				funcs::remap(std::sin(glfwGetTime()*2.0f), -1., 1., 0.9, 1.),
 				glm::mix(params->coordsTextColor, glm::vec3(0.62f, 0.74f, 0.90f), night), TextRenderer::CENTER);
@@ -346,7 +378,7 @@ namespace game {
 		if (ImGui::SliderFloat("Time of Day", &hours, 0.0f, 23.99f, label))
 			clock.setHours(hours);
 		ImGui::Checkbox("Time Passes", &clock.running);
-		if (ImGui::Button(params->terrainSystem.isSailing() ? "Fly (B)" : "Sail (B)")) switchVehicle();
+		if (ImGui::Button(nextVehicle(1) == DynamicSystem::BOAT ? "Sail (B)" : nextVehicle(1) == DynamicSystem::HORSE ? "Ride (B)" : "Fly (B)")) switchVehicle();
 		float rain = weather.wanted;
 		if (ImGui::SliderFloat("Rain (R)", &rain, 0.0f, 1.0f)) weather.set(rain);
 		ImGui::Checkbox("Weather Changes", &weather.changing);
