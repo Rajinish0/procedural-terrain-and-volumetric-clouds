@@ -21,8 +21,16 @@ void Weather::toggle(){
     untilChange = dry ? random(120.0f, 220.0f) : random(160.0f, 340.0f);
 }
 
+void Weather::toggleWinter(){
+    winterWanted = (winterWanted < 0.0f ? winter : winterWanted) < 0.5f ? 1.0f : 0.0f;
+}
+
 void Weather::update(float dt, glm::vec2 player, glm::vec2 view, float cloud, const std::function<float(glm::vec2)>& ground){
     dt = glm::clamp(dt, 0.0f, 0.25f);
+    if (winterWanted >= 0.0f){
+        winter += glm::clamp(winterWanted - winter, -dt / WINTER_TIME, dt / WINTER_TIME);
+        if (winter == winterWanted) winterWanted = -1.0f;
+    }
     if (changing && (untilChange -= dt) <= 0.0f){
         const bool dry = wanted <= 0.0f;
         wanted = dry ? random(0.30f, 0.60f) : 0.0f;
@@ -36,7 +44,7 @@ void Weather::update(float dt, glm::vec2 player, glm::vec2 view, float cloud, co
     wet += glm::clamp((rain > 0.0f ? 1.0f : 0.0f) - wet, -dt / 70.0f, dt * rain / 5.0f);
 
     sinceStrike += dt;
-    if (lightning && rain > THUNDERY && (untilStrike -= dt) <= 0.0f){
+    if (lightning && rain > THUNDERY && Lighting::freezing(winter) < 0.5f && (untilStrike -= dt) <= 0.0f){
         strike(player, view, cloud, ground, random(0.0f, 1.0f) < 0.7f);
         untilStrike = random(7.0f, 19.0f);
     }

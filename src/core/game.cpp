@@ -41,6 +41,9 @@ namespace game {
 			pressed = glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS;
 			if (pressed && !rainKeyDown) weather.toggle();
 			rainKeyDown = pressed;
+			pressed = glfwGetKey(window, GLFW_KEY_F) == GLFW_PRESS;
+			if (pressed && !winterKeyDown) weather.toggleWinter();
+			winterKeyDown = pressed;
 		}
 		clock.update(dt);
 		updateStart(dt);
@@ -97,13 +100,20 @@ namespace game {
 		Weather::Thunder thunder;
 		while (weather.hear(thunder))
 			if (audio) audio->playOnce(thunder.close ? "audio/thunder_close.wav" : "audio/thunder_far.wav", thunder.volume, thunder.pitch);
-		if (!audio) return;
-		if (!rainPlaying && weather.getRain() > 0.0f){
-			audio->play2D("audio/rain.wav", true);
-			rainPlaying = true;
+		// The engine of the airplane is much louder. And snow makes no sound
+		playLoop("audio/rain.wav", weather.getRain() * (1.0f - Lighting::freezing(weather.winter)) * Weather::rainAt(params->camera.position.y, params->cloudSystem.getCloudBottom())
+								   * (world.isFlying() ? 0.3f : 0.5f), 1.0f);
+	}
+
+	// starts when it can be heard for the first time
+	void Game::playLoop(const std::string& file, float volume, float pitch){
+		if (!params->audio) return;
+		if (loops.count(file) == 0){
+			if (volume <= 0.0f) return;
+			params->audio->play2D(file, true);
+			loops.insert(file);
 		}
-		// the engine of the airplane is much louder
-		if (rainPlaying) audio->setLoop("audio/rain.wav", weather.getRain() * Weather::rainAt(params->camera.position.y, params->cloudSystem.getCloudBottom()) * (world.isFlying() ? 0.3f : 0.5f), 1.0f);
+		params->audio->setLoop(file, volume, pitch);
 	}
 
 	// horns of the ships, whales and dolphins
@@ -117,11 +127,7 @@ namespace game {
 		};
 		// the floats of the airplane, all the time while they glide over the water
 		const float rushing = world.isFlying() && !starting ? params->airplane.floats.getRushing() * brightness : 0.0f;
-		if (audio && !glidePlaying && rushing > 0.0f){
-			audio->play2D("audio/glide.wav", true);
-			glidePlaying = true;
-		}
-		if (audio && glidePlaying) audio->setLoop("audio/glide.wav", 0.9f * rushing, 0.75f + 0.40f * rushing);
+		playLoop("audio/glide.wav", 0.9f * rushing, 0.75f + 0.40f * rushing);
 
 		Traffic::Horn horn;
 		while (world.traffic.hear(horn)) play("audio/horn.wav", horn.position, 0.9f, horn.pitch, 110.0f);
@@ -250,12 +256,11 @@ namespace game {
 			if (brightness >= 1.0f) switching = NOT;
 		}
 
-		// the boat doesn't have a recording of its own yet, a slow propeller sounds similar
-		if (world.isSailing()){
+		if (starting || world.isRiding()) params->airplane.setEngineSound(0.0f, 0.4f);
+		else if (world.isSailing()){ // a slow propeller sounds similar to the engine of a boat
 			const float power = std::fabs(world.boat.getEngine());
 			params->airplane.setEngineSound(0.25f + 0.35f * power, 0.40f + 0.22f * power);
 		}
-		else if (starting || world.isRiding()) params->airplane.setEngineSound(0.0f, 0.4f);
 		else if (params->airplane.isFloating() && params->airplane.flight.realistic){
 			const float power = std::min(params->airplane.flight.getEngine() * 2.0f, 1.0f);
 			params->airplane.setEngineSound(0.3f + 0.7f * power, 0.55f + 0.45f * power);
@@ -274,7 +279,7 @@ namespace game {
 	void Game::draw(Shader &textShader, Shader &screenShader, Shader &spriteShader)
 	{        
 
-		Lighting lighting = Lighting::at(clock.getPhase());
+		Lighting lighting = Lighting::at(clock.getPhase(), weather.winter);
 		lighting.time = std::fmod((float)glfwGetTime(), 1000.0f);
 		// from the boat you look through all of it and not down on it
 		lighting.fog = fog * Lighting::mist(clock.getPhase()) * (params->terrainSystem.isFlying() ? 1.0f : 0.55f);
@@ -311,9 +316,9 @@ namespace game {
 		// the scene can have fewer pixels than the window
 		glViewport(0, 0, windowSize.x, windowSize.y);
 		screenShader.use();
-		screenShader.setFloat("fade", glm::smoothstep(0.0f, 1.0f, brightness));
+		screenShader.setFloat("fade", smoothBrightness());
 		params->cloudSystem.draw(screenShader);
-		params->terrainSystem.drawRain(fbo.depthTextureId, glm::smoothstep(0.0f, 1.0f, brightness));
+		params->terrainSystem.drawRain(fbo.depthTextureId, smoothBrightness());
 
 		if (brightness >= 1.0f) drawHud(textShader, spriteShader, lighting.night); // not while switching between airplane and boat
 	}
@@ -380,7 +385,9 @@ namespace game {
 		ImGui::Checkbox("Time Passes", &clock.running);
 		if (ImGui::Button(nextVehicle(1) == DynamicSystem::BOAT ? "Sail (B)" : nextVehicle(1) == DynamicSystem::HORSE ? "Ride (B)" : "Fly (B)")) switchVehicle();
 		float rain = weather.wanted;
-		if (ImGui::SliderFloat("Rain (R)", &rain, 0.0f, 1.0f)) weather.set(rain);
+		if (ImGui::SliderFloat(Lighting::freezing(weather.winter) < 0.5f ? "Rain (R)###rain" : "Snow (R)###rain", &rain, 0.0f, 1.0f)) weather.set(rain);
+		float winter = weather.winter;
+		if (ImGui::SliderFloat("Winter (F)", &winter, 0.0f, 1.0f)) weather.setWinter(winter);
 		ImGui::Checkbox("Weather Changes", &weather.changing);
 		ImGui::Checkbox("Lightning", &weather.lightning);
 		ImGui::SliderFloat("Resolution", &resolution, 0.25f, 1.0f);

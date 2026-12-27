@@ -25,7 +25,11 @@ Cover coverAt(vec4 large, vec4 medium, vec4 fine, float altitude, float up){
     c.dry     = smoothstep(0.50, 0.85, large.g + c.breakup * 0.3);
     c.alpine  = smoothstep(36.0, 64.0, altitude + c.breakup * 24.0);
     c.beach   = smoothstep(2.3, 0.9, altitude + c.breakup * 2.6);
-    c.snow    = smoothstep(50.0, 66.0, altitude + c.breakup * 26.0) * smoothstep(0.50, 0.70, up + c.breakup * 0.12);
+    c.snow    = snowCover(altitude + c.breakup * 26.0) * smoothstep(0.50 - 0.10 * winter, 0.70 - 0.08 * winter, up + c.breakup * 0.12);
+    if (winter > 0.0){
+        c.snow *= 1.0 - 0.42 * c.wood * smoothstep(0.56, 0.80, fine.g); // less below the trees
+        c.snow *= smoothstep(0.15, 0.80, altitude + c.breakup * 0.9);   // the waves wash it away
+    }
     c.stony   = smoothstep(0.42, 0.62, medium.g + (fine.g - 0.5) * 0.5);
 
     c.grass = mix(vec3(0.060, 0.096, 0.026), vec3(0.094, 0.134, 0.044), saturate(medium.g * 0.9 + fine.r * 0.4 - 0.15));
@@ -33,6 +37,7 @@ Cover coverAt(vec4 large, vec4 medium, vec4 fine, float altitude, float up){
     c.grass = mix(c.grass, vec3(0.215, 0.180, 0.078), c.dry * 0.85);
     c.grass = mix(c.grass, vec3(0.120, 0.104, 0.048), smoothstep(18.0, 46.0, altitude + c.breakup * 14.0) * 0.55); // heath
     c.grass = mix(c.grass, vec3(0.050, 0.058, 0.026) * (0.65 + 0.7 * fine.g), c.wood * 0.85);     // moss and needles
+    c.grass = mix(c.grass, vec3(0.150, 0.122, 0.066), 0.65 * smoothstep(0.1, 0.6, winter)); // withered
     return c;
 }
 
@@ -40,8 +45,6 @@ vec3 rockColor(vec3 p, vec4 noise, float strata){
     vec3 rock = mix(vec3(0.080, 0.080, 0.081), vec3(0.198, 0.186, 0.170), saturate(noise.r * 1.1 - 0.05));
     return rock * mix(0.84, 1.12, 0.5 + 0.5 * sin(p.y * 0.55 + strata * 9.0 + noise.r * 3.0));
 }
-
-const vec3 SNOW = vec3(0.80, 0.85, 0.92);
 
 // At a border both materials are there, and the one that is higher at that point is on top.
 // amount: how much of b there should be on average

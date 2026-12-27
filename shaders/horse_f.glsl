@@ -78,8 +78,10 @@ void main(){
     float sun = saturate((facing + wrap) / (1.0 + wrap));
     if (sun > 0.0) sun *= sunlit * villageShadow(world + smoothN * 0.1);
     vec3 light = sunColor * sun + skyAmbient * (1.05 + 0.40 * N.y) * open;
-    light += sunColor * vec3(0.10, 0.11, 0.05) * sunlit * (0.6 - 0.4 * N.y); // the lit meadow around it
-    light += dimAtNight(vec3(0.10, 0.11, 0.06)) * (0.5 - 0.5 * N.y); // from the grass
+    float altitude = world.y - waterHeight;
+    vec3 around = winter > 0.0 ? mix(vec3(0.10, 0.11, 0.05), vec3(0.20, 0.21, 0.23), snowCover(altitude)) : vec3(0.10, 0.11, 0.05);
+    light += sunColor * around * sunlit * (0.6 - 0.4 * N.y); // the lit meadow around it
+    light += fromGround(vec3(0.10, 0.11, 0.06), altitude) * (0.5 - 0.5 * N.y); // from the grass
     light += beamLight(world, N);
     vec3 col = albedo * light;
 

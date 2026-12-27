@@ -20,12 +20,12 @@ uniform vec3 thinning; // starts at, ends at, what is left there. See Trees::dra
 uniform float total;   // trees in this tile
 uniform vec3 sunDirection;
 uniform vec4 horizonWeights[3];
-uniform int kind;      // Forest::Kind
+uniform int kind;      // TreeModels::Kind
 uniform bool picture;  // instead of the model
 uniform bool fromSun;  // for the shadows
 uniform vec2 change;   // distances between which the model turns into the picture
 
-const float TURNS = 8.0, HEIGHTS = 4.0, STEP = 0.4363323, REACH = 1.25; // see TreeModels
+const float KINDS = 3.0, TURNS = 8.0, HEIGHTS = 4.0, STEP = 0.4363323, REACH = 1.25; // see TreeModels
 const float TAU = 6.2831853;
 
 out vec3 world;
@@ -57,7 +57,7 @@ void main(){
         // the closest picture. The trees don't all change at the same moment
         float row = clamp(floor(above / STEP + 0.3 + 0.4 * size.w), 0.0, HEIGHTS - 1.0);
         float turn = floor((angle - a) / TAU * TURNS + 0.3 + 0.4 * fract(size.w * 7.0));
-        look = vec3((mod(turn, TURNS) + 0.5 + 0.5 * aPos.x) / TURNS, (float(kind) * HEIGHTS + row + 0.5 + 0.5 * aPos.y) / (2.0 * HEIGHTS), 1.0);
+        look = vec3((mod(turn, TURNS) + 0.5 + 0.5 * aPos.x) / TURNS, (float(kind) * HEIGHTS + row + 0.5 + 0.5 * aPos.y) / (KINDS * HEIGHTS), 1.0);
         float real = angle - turn / TURNS * TAU;
         across = vec3(cos(real), sin(real), width);
         vec3 right = vec3(to.z, 0.0, -to.x) / flat_, upwards = cross(to, right);

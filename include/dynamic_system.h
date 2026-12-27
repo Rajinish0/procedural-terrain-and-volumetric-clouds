@@ -108,7 +108,7 @@ private:
     std::vector<HoofSound> hoofSounds;
     float waveStrength = 1.0f;
     float waveTime = 0.0f; // see Lighting::time
-    float storm = 0.0f, sunHeight = 1.0f;
+    float storm = 0.0f, winter = 0.0f, sunHeight = 1.0f;
     glm::vec3 sunDirection = glm::vec3(0.0f, 1.0f, 0.0f); // see Lighting::direction
     glm::vec3 cameraVelocity = glm::vec3(0.0f), lastCamera = glm::vec3(0.0f);
     std::vector<glm::vec2> ships;         // where the others are, for the animals

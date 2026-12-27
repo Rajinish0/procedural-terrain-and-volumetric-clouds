@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <iostream>
 #include <random>
 
@@ -32,7 +33,7 @@ TreeModels::~TreeModels(){
 
 std::vector<TreeModels::Vertex> TreeModels::build(int kind){
     std::vector<Vertex> mesh;
-    Random random{std::mt19937(kind ? 4u : 9u)};
+    Random random{std::mt19937(kind == SPRUCE ? 9u : 4u)};
     const float w = WIDTH[kind];
     auto quad = [&](const Vertex& a, const Vertex& b, const Vertex& c, const Vertex& d){
         for (const Vertex& v : {a, b, c, a, c, d}) mesh.push_back(v);
@@ -49,7 +50,7 @@ std::vector<TreeModels::Vertex> TreeModels::build(int kind){
         }
     };
 
-    if (kind == 0){ // a spruce: branches in rings, each one like a small roof that hangs down to both sides
+    if (kind == SPRUCE){ // a spruce: branches in rings, each one like a small roof that hangs down to both sides
         const int RINGS = 17;
         stick({0, 0, 0}, {0, 0.40f, 0}, 0.017f, 0.012f, 6, 0.45f);
         for (int ring = 0; ring < RINGS; ++ring){
@@ -86,16 +87,33 @@ std::vector<TreeModels::Vertex> TreeModels::build(int kind){
             quad(at(i, 0.12f, 0.36f * w), at(i + 1, 0.12f, 0.36f * w), at(i + 1, 0.90f, 0.02f * w), at(i, 0.90f, 0.02f * w));
         }
     }
-    else { // a birch: a crown of some clouds of leaves
+    else { // a birch: a crown of some clouds of leaves, or of twigs in the winter
         const glm::vec4 clouds[] = {
             { 0.00f, 0.83f,  0.01f, 0.135f}, { 0.10f, 0.71f,  0.06f, 0.150f}, {-0.10f, 0.73f, -0.05f, 0.145f}, { 0.03f, 0.67f, -0.14f, 0.150f},
             {-0.07f, 0.63f,  0.15f, 0.150f}, { 0.18f, 0.54f, -0.07f, 0.145f}, {-0.19f, 0.55f,  0.02f, 0.145f}, { 0.09f, 0.50f,  0.18f, 0.140f},
             {-0.09f, 0.48f, -0.17f, 0.140f}, { 0.02f, 0.42f,  0.02f, 0.150f}};
         const glm::vec3 fork(0.0f, 0.30f, 0.0f), middle(0.0f, 0.55f, 0.0f);
         stick({0, 0, 0}, fork, 0.018f, 0.014f, 6, 0.65f);
-        for (int i : {0, 1, 4, 6, 8}) stick(fork - UP * 0.02f, glm::vec3(clouds[i]), 0.010f, 0.004f, 4, 0.40f);
+        for (int i : {0, 1, 4, 6, 8}) stick(fork - UP * 0.02f, glm::vec3(clouds[i]), 0.010f, kind == BARE_BIRCH ? 0.0012f : 0.004f, 4, 0.40f);
         for (const glm::vec4& cloud : clouds){
             const glm::vec3 center(cloud);
+            if (kind == BARE_BIRCH){
+                const glm::vec3 outwards = glm::normalize(center - glm::vec3(0.0f, 0.42f, 0.0f) + UP * 0.05f);
+                const int FANS = 11;
+                for (int i = 0; i < FANS; ++i){
+                    const float up = 1.0f - 1.7f * (i + 0.5f) / FANS;
+                    const glm::vec3 dir = around(i * 2.39996f + cloud.x * 40.0f) * std::sqrt(1.0f - up * up) + UP * up;
+                    const glm::vec3 y = glm::normalize(dir * 0.75f + outwards * 0.55f + UP * 0.40f), from = center - outwards * cloud.w * 0.45f + dir * cloud.w * 0.12f;
+                    const glm::vec3 x = glm::normalize(glm::cross(y, glm::vec3(random(-1, 1), random(-1, 1), random(-1, 1)) + 1e-3f));
+                    const float length = cloud.w * random(1.10f, 1.45f), wide = length * 0.48f;
+                    auto at = [&](float u, float v){
+                        const glm::vec3 q = from + x * (u * wide) + y * (v * length);
+                        return Vertex{q, glm::normalize(dir * 0.6f + UP * 0.7f), glm::mix(0.62f, 1.0f, v), {0.5f + 0.5f * u, v, LEAVES}};
+                    };
+                    quad(at(-1, 0), at(1, 0), at(1, 1), at(-1, 1));
+                }
+                continue;
+            }
             const int CARDS = 12;
             for (int i = 0; i < CARDS; ++i){
                 const float up = 1.0f - 2.0f * (i + 0.5f) / CARDS;
@@ -137,7 +155,7 @@ std::vector<TreeModels::Vertex> TreeModels::build(int kind){
 std::vector<glm::u8vec4> TreeModels::paintFoliage(int kind){
     const int N = FOLIAGE;
     std::vector<glm::vec4> image(N * N, glm::vec4(0.45f, 0.5f, 0.0f, 0.0f)); // brightness, color, -, cover
-    Random random{std::mt19937(kind ? 21u : 5u)};
+    Random random{std::mt19937(kind == SPRUCE ? 5u : 21u)};
 
     // a leaf or a needle: pointed at both ends, with a lighter line in the middle
     auto leaf = [&](glm::vec2 from, glm::vec2 way, float width, float bright, float color, float line){
@@ -158,7 +176,7 @@ std::vector<glm::u8vec4> TreeModels::paintFoliage(int kind){
             }
     };
 
-    if (kind == 0){ // a branch from the left to the right, with twigs that point forwards
+    if (kind == SPRUCE){ // a branch from the left to the right, with twigs that point forwards
         auto twig = [&](glm::vec2 from, glm::vec2 way, float bright){
             const float length = glm::length(way);
             const int needles = (int)(length * 120.0f) + 5;
@@ -186,6 +204,22 @@ std::vector<glm::u8vec4> TreeModels::paintFoliage(int kind){
                     twig({u, 0.5f}, way, layer ? 0.82f : 0.38f);
                 }
         twig({0.0f, 0.5f}, {0.97f, 0.0f}, 0.85f);
+    }
+    else if (kind == BARE_BIRCH){ // a branch from below that divides again and again
+        std::function<void(glm::vec2, float, float, float, int)> grow = [&](glm::vec2 from, float angle, float length, float width, int depth){
+            glm::vec2 p = from;
+            for (int i = 0; i < 4; ++i){ // a little crooked
+                angle += random(-0.10f, 0.10f);
+                const glm::vec2 way = glm::vec2(std::sin(angle), std::cos(angle)) * length * 0.25f, end = p + way * 1.2f;
+                if (end.x < 0.03f || end.x > 0.97f || end.y > 0.97f) return; // the picture ends here
+                leaf(p - way * 0.15f, way * 1.3f, width, glm::mix(0.45f, 0.75f, depth / 4.0f), random(0.0f, 1.0f), 0.0f);
+                p += way;
+                if (depth < 4 && i > 0)
+                    for (float side : {-1.0f, 1.0f})
+                        if (random(0.0f, 1.0f) < 0.72f) grow(p, angle + side * random(0.35f, 0.75f), length * random(0.42f, 0.60f), std::max(width * 0.62f, 0.0034f), depth + 1);
+            }
+        };
+        grow({0.5f, 0.0f}, 0.0f, 0.62f, 0.011f, 0);
     }
     else { // a bunch of leaves, the upper ones are lighter
         const int LEAFS = 95;
@@ -255,7 +289,7 @@ void TreeModels::createFoliage(){
     glActiveTexture(GL_TEXTURE0);
 }
 
-// The pictures of the first kind are in the lower half, every row is seen from higher up
+// The pictures of the first kind are at the bottom, every row is seen from higher up
 void TreeModels::takePictures(){
     const int W = TURNS * PICTURE, H = KINDS * HEIGHTS * PICTURE;
     Shader shader("shaders/tree_picture_v.glsl", "shaders/tree_picture_f.glsl");

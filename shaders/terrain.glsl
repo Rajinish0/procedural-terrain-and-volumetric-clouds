@@ -85,6 +85,7 @@ void main(){
     float ledge = (0.5 - faces.a) * 0.9 + (0.5 - chips.a) * 0.25;
     steep = smoothstep(0.76, 0.50, N.y + c.breakup * 0.30 - altitude * 0.0012 + ledge * step(0.001, steep) * 0.8);
     float snowy = smoothstep(0.0, 1.0, c.snow + ledge * 0.8 * c.snow);
+    if (winter > 0.0) snowy = max(snowy, 0.75 * smoothstep(0.02, 0.30, ledge + 0.9 * (cliff.r - 0.52)) * snowCover(altitude) * smoothstep(0.12, 0.45, N.y) * smoothstep(0.3, 1.0, altitude));
 
     // --- grass, twice as well: the blades, and tufts that can still be seen from the boat
     vec4 blades = PLAIN, tufts = PLAIN;
@@ -93,6 +94,13 @@ void main(){
         blades = CLOSE_PICTURE(GRASS, p, 2.7, 0.22);
         const mat2 TURN = mat2(0.8, 0.6, -0.6, 0.8); // so that nobody sees how it repeats
         tufts = PICTURE(GRASS, TURN * p, 15.0, 0.90);
+    }
+
+    // the last blades look out of the first snow, and the wind makes ripples in it
+    vec4 drifts = PLAIN;
+    if (winter > 0.0 && snowy > 0.0){
+        snowy = mix(snowy, smoothstep(0.25, 0.75, snowy + (0.5 - mix(tufts.g, blades.g, 0.3)) * 0.8 * (1.0 - snowy)), 1.0 - steep);
+        drifts = PICTURE(SAND, p, 11.0, 0.60);
     }
 
     // --- pebbles and sand
@@ -123,7 +131,7 @@ void main(){
     steep = over(steep, mix(tufts.g, blades.g, 0.4), mix(faces.g, chips.g, 0.4));
 
     vec3 albedo = mix(mix(mix(grass, scree, alpine), sand, beach), rock, steep);
-    albedo = mix(albedo, SNOW, snowy);
+    albedo = mix(albedo, SNOW * (0.92 + 0.16 * drifts.r), snowy);
 
     // --- villages
     vec3 traces = villageTraces(p, widest);
@@ -131,6 +139,7 @@ void main(){
     if (trodden > 0.0) stones = CLOSE_PICTURE(PEBBLES, p, 1.7, 0.15);
     vec3 gravel = mix(vec3(0.20, 0.165, 0.125), vec3(0.31, 0.27, 0.22), fine.g) * (0.45 + 1.1 * stones.r);
     trodden = over(trodden, 0.6 * blades.g, stones.g);
+    if (winter > 0.0) gravel = mix(gravel, SNOW * vec3(0.70, 0.68, 0.66) * (0.88 + 0.24 * stones.r), 0.90 * snowCover(altitude)); // packed snow
     albedo = mix(albedo, gravel, trodden);
     light *= vec2(villageShadow(fragpos + N * 0.12), 1.0 - 0.60 * traces.g * traces.g);
 
@@ -139,6 +148,7 @@ void main(){
     // --- small bumps
     float plain = (1.0 - steep) * (1.0 - snowy);
     vec2 flatSlope = ((fine.ba - 0.5) + (medium.ba - 0.5) * 0.8) * 0.45 * (1.0 - 0.7 * max(snowy, beach))
+                   + snowy * (drifts.ba - 0.5) * 0.40
                    + plain * mix(mix((blades.ba - 0.5) * 0.45 + (tufts.ba - 0.5) * 0.55, (stones.ba - 0.5) * 0.9, max(alpine, trodden)),
                                  mix((grains.ba - 0.5) * 0.30, (stones.ba - 0.5) * 0.9, stony), beach);
     vec2 cliffSlope = ((faces.ba - 0.5) * 1.5 + (chips.ba - 0.5) * 1.0) * (1.0 - 0.6 * snowy);
@@ -149,9 +159,18 @@ void main(){
     // --- light
     float sun = max(dot(n, sunDirection), 0.0) * light.r;
     vec3 ambient = skyAmbient * (0.55 + 0.45 * n.y) * light.g;
-    vec3 bounce = dimAtNight(vec3(0.16, 0.13, 0.09)) * max(0.0, 0.6 - 0.6 * dot(n, sunDirection) * lightStrength) * light.g;
+    vec3 bounce = fromGround(vec3(0.16, 0.13, 0.09), altitude) * max(0.0, 0.6 - 0.6 * dot(n, sunDirection) * lightStrength) * light.g;
     vec3 col = albedo * (sunColor * sun + ambient + bounce + beamLight(fragpos, n)
                          + LAMP_COLOR * traces.r * lampsOn() * 0.55);
+
+    // single crystals that mirror the sun
+    if (snowy > 0.5 && pixel < 0.03 && sun > 0.0){
+        vec3 V = normalize(camPos - fragpos);
+        vec3 r = fract(floor(p * 42.0).xyx * vec3(0.1031, 0.1030, 0.0973));
+        r += dot(r, r.yzx + 33.33);
+        r = fract((r.xxy + r.yzz) * r.zyx);
+        col += sunColor * sun * 0.9 * smoothstep(0.985, 1.0, dot(normalize(r - 0.5), V)) * smoothstep(0.03, 0.01, pixel);
+    }
 
     if (haze){
         col = reflectedFog(col, fragpos, camPos);

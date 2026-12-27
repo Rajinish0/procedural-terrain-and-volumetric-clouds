@@ -70,11 +70,11 @@ void main(){
     vec3 traces = villageTraces(p, 0.0);
 
     float steep = smoothstep(0.76, 0.50, N.y + c.breakup * 0.30 - altitude * 0.0012);
-    float grassy = (1.0 - smoothstep(0.35, 0.75, c.beach)) * (1.0 - smoothstep(0.25, 0.55, steep)) * (1.0 - c.alpine) * (1.0 - c.snow)
+    float grassy = (1.0 - smoothstep(0.35, 0.75, c.beach)) * (1.0 - smoothstep(0.25, 0.55, steep)) * (1.0 - c.alpine) * (1.0 - (winter > 0.0 ? 0.88 : 1.0) * c.snow)
                  * (1.0 - smoothstep(0.10, 0.30, traces.b)) * (1.0 - smoothstep(0.55, 0.85, traces.g)) * mix(1.0, 0.35, c.wood);
     float clump = textureLod(noiseMap, p / 4.7, 0.0).g;
     vec4 q = random(seed + uvec3(7u, 3u, 91u));
-    if (flowers) grassy *= smoothstep(0.42, 0.60, medium.g) * (1.0 - c.wood) * 0.9; // they grow in groups
+    if (flowers) grassy *= smoothstep(0.42, 0.60, medium.g) * (1.0 - c.wood) * 0.9 * (1.0 - smoothstep(0.02, 0.25, winter)); // they grow in groups
     if (r.z > grassy) return;
     size *= min(1.0, 0.45 + 1.5 * (grassy - r.z));
 
@@ -91,6 +91,7 @@ void main(){
 
     // --- shape
     float high = size * mix(0.24, 0.50, q.x) * (0.55 + 1.1 * clump) * mix(1.0, 1.35, c.dry) * mix(1.0, 0.7, c.alpine);
+    if (winter > 0.0) high *= 1.0 - 0.35 * c.snow; // the snow is deep
     float t = time * 1.9 - dot(p, vec2(0.23, 0.17)), gust = textureLod(noiseMap, p / 60.0 - time * vec2(0.020, 0.013), 0.0).r;
     vec2 wind = vec2(0.8, 0.6) * (0.10 + 0.55 * gust * (1.0 + storm) + 0.10 * sin(t + q.w * 6.0));
 
@@ -142,10 +143,11 @@ void main(){
         albedo = mix(albedo, albedo * vec3(1.30, 1.10, 0.75), 0.6 * step(0.75, b.x) * contrast); // some are dry
     }
 
+    if (winter > 0.0 && !flowers) albedo = mix(albedo, vec3(0.38, 0.30, 0.17) * mix(0.55, 1.15, up) * mix(0.8, 1.2, q.z), 0.85 * c.snow); // dry stalks in the snow
     albedo *= 1.0 - 0.30 * wet;
     float sun = max(dot(N, sunDirection), 0.0);
     color = albedo * (sunColor * sunlit * (sun + 0.55 * through * up) + skyAmbient * (0.55 + 0.45 * N.y) * open * mix(0.7, 1.0, up)
-                      + dimAtNight(vec3(0.16, 0.13, 0.09)) * max(0.0, 0.6 - 0.6 * dot(N, sunDirection) * lightStrength) * open
+                      + fromGround(vec3(0.16, 0.13, 0.09), altitude) * max(0.0, 0.6 - 0.6 * dot(N, sunDirection) * lightStrength) * open
                       + beamLight(position, N) + LAMP_COLOR * traces.r * lampsOn() * 0.55);
     gl_Position = proj * view * vec4(position, 1.0);
 }

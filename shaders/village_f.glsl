@@ -125,12 +125,20 @@ void main(){
     albedo *= grime;
     if (material == ROOF || material == WOOD || material == STONE) albedo *= 1.0 - 0.35 * wet;
 
+    float altitude = world.y - fogBottom;
+    if (winter > 0.0 && glass < 0.5 && material != LAMP){
+        float lies = smoothstep(0.30, 0.55, N.y) * snowCover(altitude);
+        // on the wood of the piers people have walked
+        if (material == WOOD) lies *= 0.55 + 0.35 * hash(floor(local * vec3(0.9, 1.0, 2.1)) + seed * 31.0);
+        albedo = mix(albedo, SNOW * (0.97 + 0.03 * grime), lies);
+    }
+
     // --- light
     float sun = max(dot(N, sunDirection), 0.0);
     if (sun > 0.0) sun *= sunlit * villageShadow(world + N * 0.14);
     float ground = saturate(local.y / 2.5 + 0.35); // it gets darker between the houses
     vec3 light = sunColor * sun + skyAmbient * (0.62 + 0.38 * N.y) * mix(0.62, 1.0, ground);
-    light += dimAtNight(vec3(0.15, 0.14, 0.10)) * (0.5 - 0.5 * N.y);
+    light += fromGround(vec3(0.15, 0.14, 0.10), altitude) * (0.5 - 0.5 * N.y);
     light += beamLight(world, N);
     light += LAMP_COLOR * lampsOn() * roofColor.a * 0.20 * exp(-max(local.y, 0.0) * 0.55); // from the ground
     vec3 col = albedo * light + emission;

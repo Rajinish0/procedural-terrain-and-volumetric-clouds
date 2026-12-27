@@ -47,7 +47,7 @@ void main(){
     // it shines when the sun is behind it
     light += sunColor * 0.22 * pow(max(dot(-toCamera, sunDirection), 0.0), 4.0);
     if (water > 2.5){
-        fragcol = vec4(vec3(0.46, 0.37, 0.25) * light, shape * alpha);
+        fragcol = vec4(mix(vec3(0.46, 0.37, 0.25), vec3(0.88, 0.92, 0.97), winter > 0.0 ? snowCover(world.y - waterHeight) : 0.0) * light, shape * alpha);
         return;
     }
     fragcol = vec4(mix(vec3(0.62, 0.71, 0.76), vec3(0.84, 0.88, 0.90), thick) * light, shape * alpha);

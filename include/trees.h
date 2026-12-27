@@ -79,6 +79,7 @@ public:
 
     bool enabled = true;
     bool open = false; // only the trees with much room between them, to ride through
+    float winter = 0.0f; // the birches lose their leaves
 
 private:
     struct Entry{
@@ -88,6 +89,8 @@ private:
     using Cell = std::pair<int, int>;
 
     int countOf(const Forest::Tile& tile, int kind) const { return open ? tile.open[kind] : tile.count[kind]; }
+    bool isBare() const { return winter > 0.35f; }
+    int modelOf(int kind) const { return kind == Forest::BIRCH && isBare() ? TreeModels::BARE_BIRCH : kind; }
     void drawModels(Shader& shader, const glm::mat4& viewProj);
     static void instanceAttributes();
     void createShadowMap();
@@ -98,7 +101,7 @@ private:
     glm::vec3 camera = glm::vec3(0.0f);
     std::map<Cell, Entry> entries;
     std::map<Cell, std::future<Forest>> pending;
-    bool wasEnabled = true, wasOpen = false;
+    bool wasEnabled = true, wasOpen = false, wasBare = false;
     bool waiting = true; // for a village, the trees have to know where the houses are
 
     TreeModels models;

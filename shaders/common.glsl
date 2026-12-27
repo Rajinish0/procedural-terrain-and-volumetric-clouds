@@ -29,6 +29,8 @@ uniform float storm;     // 0..1
 uniform float rain;      // 0..1
 uniform float wet;       // 0..1, everything outside
 uniform float flash;     // brightness of the lightning
+uniform float winter;    // 0 summer .. 1 everything is white
+uniform float snowfall;  // 0..1, instead of the rain when it is cold
 uniform vec3 strikePos;
 const vec3 FLASH_COLOR = vec3(0.72, 0.80, 1.0);
 
@@ -63,7 +65,7 @@ vec3 hazeColor(vec3 dir){
 }
 
 float hazeAmount(float dist, float far){
-    float haze = 1.0 - exp(-pow(dist * 0.00140 * (1.0 + 1.1 * rain), 1.6));
+    float haze = 1.0 - exp(-pow(dist * 0.00140 * (1.0 + 1.1 * rain + 2.2 * snowfall), 1.6));
     return max(haze, smoothstep(far * 0.72, far * 0.97, dist)); // hides the end of the terrain
 }
 
@@ -103,6 +105,19 @@ vec3 wetShine(vec3 N, vec3 V){
 // for colors that were picked for the day and don't depend on the light otherwise
 vec3 dimAtNight(vec3 col){
     return col * skyAmbient / vec3(0.27, 0.39, 0.60);
+}
+
+const vec3 SNOW = vec3(0.80, 0.85, 0.92);
+
+// How much of the land is white at this height above the water. The snow comes down from the
+// mountains, see Weather::snowCover
+float snowCover(float altitude){
+    return smoothstep(mix(50.0, -36.0, winter), mix(66.0, -16.0, winter), altitude);
+}
+
+// the light that comes back from the ground, where that is not white
+vec3 fromGround(vec3 summer, float altitude){
+    return dimAtNight(winter > 0.0 ? mix(summer, vec3(0.17, 0.20, 0.25), snowCover(altitude)) : summer);
 }
 
 vec3 beamLight(vec3 p, vec3 n){

@@ -94,6 +94,9 @@ struct Lighting{
     float storm = 0.0f, rain = 0.0f, wet = 0.0f, flash = 0.0f, above = 0.0f;
     glm::vec3 strikePos = glm::vec3(0.0f);
 
+    // 0 summer .. 1 everything is white. Then there is snowfall instead of rain, see Weather
+    float winter = 0.0f, snowfall = 0.0f;
+
     // fog that lies on the water, 0 = none. fogBottom is the height of the water
     float fog = 0.0f, fogBottom = 0.0f;
 
@@ -106,7 +109,8 @@ struct Lighting{
     glm::vec3 targetPos = glm::vec3(0.0f);
     float targetStrength = 0.0f;
 
-    static Lighting at(float phase){
+    // in the winter the sun stays low and is paler
+    static Lighting at(float phase, float winter = 0.0f){
         struct Key{
             float elevation; // of the sun, in degrees
             glm::vec3 sun, ambient, zenith, horizon, glow, twilight;
@@ -124,8 +128,15 @@ struct Lighting{
 
         Lighting l;
         l.phase = phase;
+        l.winter = winter;
         l.sunPosition = SunPath::direction(phase);
-        const float e = glm::degrees(std::asin(glm::clamp(l.sunPosition.y, -1.0f, 1.0f)));
+        float e = glm::degrees(std::asin(glm::clamp(l.sunPosition.y, -1.0f, 1.0f)));
+        if (winter > 0.0f && e > 0.0f){
+            // in the same direction, the terrain knows its shadows for these
+            e *= 1.0f - 0.45f * winter;
+            const glm::vec2 flat = glm::normalize(glm::vec2(l.sunPosition.x, l.sunPosition.z)) * std::cos(glm::radians(e));
+            l.sunPosition = {flat.x, std::sin(glm::radians(e)), flat.y};
+        }
 
         int i = 0;
         while (i < COUNT - 2 && e < keys[i + 1].elevation) ++i;
@@ -135,6 +146,8 @@ struct Lighting{
         auto mix = [f](glm::vec3 x, glm::vec3 y){ return x * glm::pow(y / x, glm::vec3(f)); };
 
         l.sunDisc    = mix(a.sun, b.sun);
+        l.sunDisc    = glm::mix(l.sunDisc, glm::vec3(1.10f, 0.99f, 0.86f) * brightness(l.sunDisc), 0.45f * winter * glm::smoothstep(3.0f, 16.0f, e))
+                     * (1.0f - 0.30f * winter); // the eye gets used to all the snow
         l.skyAmbient = mix(a.ambient, b.ambient);
         l.skyZenith  = mix(a.zenith, b.zenith);
         l.skyHorizon = mix(a.horizon, b.horizon);
@@ -165,17 +178,23 @@ struct Lighting{
         skyAmbient += glm::vec3(0.006f, 0.030f, 0.016f) * aurora;
     }
 
+    static float brightness(glm::vec3 c){ return glm::dot(c, glm::vec3(0.2126f, 0.7152f, 0.0722f)); }
+
+    // 0: it rains, 1: it snows
+    static float freezing(float winter){ return glm::smoothstep(0.30f, 0.50f, winter); }
+
     // under thick clouds everything is gray, and there are hardly any shadows. Call it last
     void addStorm(float storm, float rain, float above = 0.0f){
+        const float cold = freezing(winter);
         this->storm = storm;
-        this->rain = rain;
+        this->rain = rain * (1.0f - cold);
+        snowfall = rain * cold;
         this->above = above;
         storm *= 1.0f - above;
-        auto brightness = [](glm::vec3 c){ return glm::dot(c, glm::vec3(0.2126f, 0.7152f, 0.0722f)); };
         const float horizon = brightness(skyHorizon), zenith = brightness(skyZenith);
-        skyAmbient = glm::mix(skyAmbient, glm::vec3(0.88f, 0.98f, 1.06f) * brightness(skyAmbient) * 0.66f, storm);
-        skyHorizon = glm::mix(skyHorizon, glm::vec3(0.86f, 0.98f, 1.06f) * horizon * 0.46f, storm);
-        skyZenith  = glm::mix(skyZenith,  glm::vec3(0.86f, 0.98f, 1.06f) * glm::mix(zenith, horizon, 0.3f) * 0.42f, storm);
+        skyAmbient = glm::mix(skyAmbient, glm::vec3(0.88f, 0.98f, 1.06f) * brightness(skyAmbient) * glm::mix(0.66f, 1.20f, cold), storm); // the clouds are lighter when it snows
+        skyHorizon = glm::mix(skyHorizon, glm::vec3(0.86f, 0.98f, 1.06f) * horizon * glm::mix(0.46f, 0.95f, cold), storm);
+        skyZenith  = glm::mix(skyZenith,  glm::vec3(0.86f, 0.98f, 1.06f) * glm::mix(zenith, horizon, 0.3f) * glm::mix(0.42f, 0.85f, cold), storm);
         const float left = 1.0f - 0.95f * storm;
         sunGlow  *= left;
         moonGlow *= left;
@@ -217,6 +236,8 @@ struct Lighting{
         shader.setFloat("rain", rain);
         shader.setFloat("wet", wet);
         shader.setFloat("flash", flash);
+        shader.setFloat("winter", winter);
+        shader.setFloat("snowfall", snowfall);
         shader.setVec3("strikePos", strikePos);
         shader.setVec3("flarePos", flarePos);
         shader.setVec3("flareColor", flareColor);

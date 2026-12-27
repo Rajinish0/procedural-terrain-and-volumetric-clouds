@@ -13,12 +13,13 @@ pictures are taken once at the beginning, from all sides.
 */
 class TreeModels{
 public:
-    static constexpr int KINDS = 2;         // see Forest::Kind
+    // the first ones are like Forest::Kind
+    enum Kind {SPRUCE, BIRCH, BARE_BIRCH, KINDS};
     static constexpr int FOLIAGE = 256;     // pixels
     static constexpr int TURNS = 8, HEIGHTS = 4, PICTURE = 160; // pictures around the tree and from above, pixels of each
     static constexpr float STEP = 25.0f;    // degrees between two heights
     static constexpr float REACH = 1.25f;   // a picture shows that many widths of the crown to each side
-    static constexpr float WIDTH[KINDS] = {0.25f, 0.33f}; // of the crown / height, the models are made for that
+    static constexpr float WIDTH[KINDS] = {0.25f, 0.33f, 0.33f}; // of the crown / height, the models are made for that
     enum Material {TRUNK, LEAVES, INSIDE};
 
     // the crown is about one unit wide in each direction, the tree one unit high

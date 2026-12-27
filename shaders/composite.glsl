@@ -263,18 +263,23 @@ vec3 bolt(vec3 dir, float dist){
     return FLASH_COLOR * sum * min(flash * 1.3, 1.0);
 }
 
-// Further away the rain is a veil that moves in curtains, with fine lines in it
-float rainVeil(vec3 dir, float dist){
-    float t = time / 1000.0, veil = 0.0; // whole numbers, the time starts again after 1000 seconds
+// Further away rain and snow are a veil that moves in curtains
+float veil(vec3 dir, float dist, vec3 way){ // way: whole numbers, the time starts again after 1000 seconds
+    float sum = 0.0;
     for (int i = 0; i < 2; ++i){
         float d = i == 0 ? 55.0 : 150.0;
         vec3 p = camPos + dir * d;
-        float n = textureLod(texture_clouds, vec3(p.x, p.y * 0.25, p.z) / 210.0 + vec3(-11.0, 45.0, 8.0) * t, 0.0).r;
-        veil += smoothstep(0.70, 0.92, n) * smoothstep(d * 0.5, d * 1.3, dist);
+        float n = textureLod(texture_clouds, vec3(p.x, p.y * 0.25, p.z) / 210.0 + way * time / 1000.0, 0.0).r;
+        sum += smoothstep(0.70, 0.92, n) * smoothstep(d * 0.5, d * 1.3, dist);
     }
+    return sum;
+}
+
+// the rain has fine lines in it
+float rainVeil(vec3 dir, float dist){
     vec2 q = vec2(atan(dir.x, dir.z) / 6.2831853 * 26.0, dir.y * 1.1);
-    float lines = textureLod(texture_clouds, vec3(q.x, q.y + 420.0 * t, 0.37), 0.0).b - 0.5;
-    return rain * (0.17 * veil + 0.16 * lines * smoothstep(15.0, 60.0, dist) * (1.0 - abs(dir.y)));
+    float lines = textureLod(texture_clouds, vec3(q.x, q.y + 420.0 * time / 1000.0, 0.37), 0.0).b - 0.5;
+    return rain * (0.17 * veil(dir, dist, vec3(-11.0, 45.0, 8.0)) + 0.16 * lines * smoothstep(15.0, 60.0, dist) * (1.0 - abs(dir.y)));
 }
 
 vec3 toneMap(vec3 x){ // ACES fit by Krzysztof Narkowicz
@@ -335,6 +340,7 @@ void main(){
     if (!aboveClouds) col = col * mist.a + mist.rgb;
 
     if (rain > 0.0) col = mix(col, hazeColor(dir) * 1.12, rainVeil(dir, dist));
+    if (snowfall > 0.0) col = mix(col, hazeColor(dir) * 1.15, 0.26 * snowfall * veil(dir, dist, vec3(-8.0, 9.0, 6.0)));
 
     if (targetStrength > 0.0)
         col = mix(col, vec3(0.10, 0.45, 1.10) * (0.35 + 0.65 * (1.0 - night)), 0.6 * targetColumn(dir, dist));

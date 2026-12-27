@@ -10,6 +10,6 @@ Foliage foliageAt(vec3 look, int kind, float facing){
     vec4 t = texture(foliage, vec3(look.xy, float(kind)));
     if (look.z > 1.5) return Foliage(true, t.r * (0.3 + 0.7 * t.a), 0.5);
     // flat pieces must not look like lines
-    float seen = t.a * (kind == 0 ? smoothstep(0.0, 0.12, facing) : smoothstep(0.05, 0.35, facing));
+    float seen = t.a * (kind != 1 ? smoothstep(0.0, 0.12, facing) : smoothstep(0.05, 0.35, facing));
     return Foliage(seen > 0.45, t.r, t.g);
 }

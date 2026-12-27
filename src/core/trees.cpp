@@ -247,9 +247,10 @@ void Trees::drawShadows(Shader& shader, glm::vec3 viewDirection, glm::vec3 light
         changed |= glm::distance(middle, glm::vec2(shadowCenter.x, shadowCenter.z)) < SHADOW_RADIUS + Village::CELL * 0.75f;
         break; // one per frame is enough
     }
-    changed |= enabled != wasEnabled || open != wasOpen;
+    changed |= enabled != wasEnabled || open != wasOpen || isBare() != wasBare;
     wasEnabled = enabled;
     wasOpen = open;
+    wasBare = isBare();
 
     // most of it lies in front of the camera
     const glm::vec2 ahead(viewDirection.x, viewDirection.z);
@@ -289,7 +290,7 @@ void Trees::drawShadows(Shader& shader, glm::vec3 viewDirection, glm::vec3 light
         for (const Forest::Tile& tile : entry.forest.tiles)
             for (int kind = 0; kind < Forest::KINDS; ++kind)
                 if (countOf(tile, kind) && boxInFrustum(shadowMatrix, tile.lo, tile.hi)){
-                    shader.setInt("kind", kind);
+                    shader.setInt("kind", modelOf(kind));
                     glDrawArraysInstancedBaseInstance(GL_TRIANGLES, models.getPictureFirst(), 6, countOf(tile, kind), tile.first[kind]);
                 }
     }
@@ -335,7 +336,7 @@ void Trees::draw(Shader& shader, const glm::mat4& viewProj, bool reflected){
             for (int kind = 0; kind < Forest::KINDS; ++kind){
                 const int count = std::min((int)std::ceil(tile.count[kind] * left(distance)), countOf(tile, kind));
                 if (!count) continue;
-                shader.setInt("kind", kind);
+                shader.setInt("kind", modelOf(kind));
                 shader.setFloat("total", (float)tile.count[kind]);
                 glDrawArraysInstancedBaseInstance(GL_TRIANGLES, models.getPictureFirst(), 6, count, tile.first[kind]);
             }
@@ -371,8 +372,8 @@ void Trees::drawModels(Shader& shader, const glm::mat4& viewProj){
     shader.setBool("picture", false);
     for (int kind = 0; kind < Forest::KINDS; ++kind){
         if (close[kind].empty()) continue;
-        shader.setInt("kind", kind);
-        glDrawArraysInstancedBaseInstance(GL_TRIANGLES, models.getFirst(kind), models.getCount(kind), (GLsizei)close[kind].size(), kind ? (GLuint)spruces : 0);
+        shader.setInt("kind", modelOf(kind));
+        glDrawArraysInstancedBaseInstance(GL_TRIANGLES, models.getFirst(modelOf(kind)), models.getCount(modelOf(kind)), (GLsizei)close[kind].size(), kind ? (GLuint)spruces : 0);
     }
 }
 

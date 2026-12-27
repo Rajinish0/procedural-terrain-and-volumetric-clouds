@@ -58,7 +58,7 @@ void main(){
     float sun = max(dot(N, sunDirection), 0.0) * sunlit;
     if (sun > 0.0 && !haze) sun *= villageShadow(world + normalize(normal) * (0.2 + 0.12 * size) + sunDirection * (0.15 + 0.35 * size));
     vec3 col = albedo * (sunColor * sun + skyAmbient * (0.55 + 0.45 * N.y) * open
-                         + dimAtNight(vec3(0.16, 0.13, 0.09)) * max(0.0, 0.6 - 0.6 * dot(N, sunDirection) * lightStrength) * open + beamLight(world, N));
+                         + fromGround(vec3(0.16, 0.13, 0.09), altitude) * max(0.0, 0.6 - 0.6 * dot(N, sunDirection) * lightStrength) * open + beamLight(world, N));
     col += splashed * (1.0 - wet) * skyColor(reflect(-V, N)) * 0.04;
 
     if (haze) col = mix(reflectedFog(col, world, camPos), hazeColor(-V), hazeAmount(dist, 900.0));

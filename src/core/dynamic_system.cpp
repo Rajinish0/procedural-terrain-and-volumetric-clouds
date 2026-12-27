@@ -1,6 +1,7 @@
 #include "dynamic_system.h"
 #include "imgui.h"
 #include "waves.h"
+#include "weather.h"
 
 DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShader, Shader& airplaneShader,
     Shader& waterShader, Airplane& airplane, float maxHeight, float waterHeight)
@@ -86,12 +87,13 @@ void DynamicSystem::moveHorse(float dt){
         const Village* village = villages.find(glm::ivec2(glm::floor(p / Village::CELL)));
         const float above = step.position.y - waterHeight, slope = std::acos(glm::clamp(horse.getGroundNormal().y, -1.0f, 1.0f));
         const bool path = village && village->isPath(p);
-        HoofSound::Ground ground = above < 0.02f ? HoofSound::WATER : path || slope > 0.55f ? HoofSound::HARD : HoofSound::SOFT;
+        const bool snow = slope < 0.75f && Weather::snowCover(above, winter) > 0.6f;
+        HoofSound::Ground ground = above < 0.02f ? HoofSound::WATER : !snow && (path || slope > 0.55f) ? HoofSound::HARD : HoofSound::SOFT;
         hoofSounds.push_back({ground, step.strength, step.position, step.ago});
         const glm::vec3 nose = horse.getDirection();
         const glm::vec2 velocity = glm::vec2(nose.x, nose.z) * horse.getSpeed();
         if (ground == HoofSound::WATER) seaLife.step({p.x, waterHeight + 0.02f, p.y}, velocity, step.strength, true);
-        else if (step.strength > 0.4f && storm < 0.3f && (path || above < 2.2f)) seaLife.step(step.position + Y_AXIS * 0.05f, velocity, step.strength, false);
+        else if (step.strength > 0.4f && storm < 0.3f && (snow || path || above < 2.2f)) seaLife.step(step.position + Y_AXIS * 0.05f, velocity, step.strength, false);
     }
     if (hoofSounds.size() > 32) hoofSounds.erase(hoofSounds.begin(), hoofSounds.end() - 32);
 }
@@ -230,6 +232,7 @@ void DynamicSystem::setLighting(const Lighting& lighting){
     sunDirection = lighting.direction;
     waveTime = lighting.time;
     storm = lighting.storm;
+    winter = trees.winter = lighting.winter;
     sunHeight = lighting.sunPosition.y;
 
     // the 12th channel of the light map is something else

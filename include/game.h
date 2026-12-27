@@ -4,6 +4,8 @@
 #include "airplane.h"
 #include "textrender.h"
 #include <memory>
+#include <set>
+#include <string>
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
@@ -108,11 +110,14 @@ namespace game {
         float brightness = 1.0f, darkTime = 0.0f;
         void updateSwitching(float dt);
         DynamicSystem::Vehicle nextVehicle(int steps) const;
-        bool starting = false, rainKeyDown = false, rainPlaying = false, glidePlaying = false;
+        bool starting = false, rainKeyDown = false, winterKeyDown = false;
+        std::set<std::string> loops; // the endless sounds that have been started
         float startTime = 0.0f;
         void updateStart(float dt);
         void updateWeather(float dt);
         void playSeaSounds();
+        void playLoop(const std::string& file, float volume, float pitch);
+        float smoothBrightness() const { return glm::smoothstep(0.0f, 1.0f, brightness); }
         Sprite arrowSprite;
         Sprite circleSprite;
         Sprite targetSprite;

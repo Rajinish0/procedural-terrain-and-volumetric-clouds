@@ -112,6 +112,15 @@ void main(){
         open = 0.55 + 0.45 * smoothstep(0.35, 1.0, local.y);
         open *= 0.70 + 0.30 * smoothstep(0.0, 0.6, length(d));
     }
+    if (winter > 0.0 && material != GLASS && material != LAMP && material != FLAG && material != SAIL && material != RUBBER){
+        // everywhere on top, but on the deck only where nobody walks
+        vec2 q = local.xz * 1.7 + 40.0, i = floor(q), f = smoothstep(0.0, 1.0, q - i);
+        float drifts = mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+        float lies = material == DECK ? 0.9 * smoothstep(0.50, 0.75, drifts + 0.9 * (1.0 - open)) : 0.90;
+        lies *= smoothstep(0.60, 0.85, N.y) * snowCover(world.y - fogBottom);
+        albedo = mix(albedo, SNOW, lies);
+        gloss *= 1.0 - lies;
+    }
     vec3 light = sunColor * sun + skyAmbient * (0.65 + 0.35 * N.y) * open;
     light += dimAtNight(vec3(0.10, 0.13, 0.14)) * (0.5 - 0.5 * N.y); // from the water
     light += beamLight(world, N);

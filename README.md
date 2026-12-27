@@ -20,7 +20,8 @@ Press B to get on a horse and ride over the land, from a walk to a gallop:
 | Down, Up | nose of the seaplane up or down. W and Down take off from the water, S slows down to land on it |
 | B | change from the boat to the horse to the airplane |
 | Space | load and unload at a pier, or drop a package from the airplane |
-| R | start or stop the rain |
+| R | start or stop the rain, or the snow in the winter |
+| F | winter or summer |
 | N | skip to the night or to the next day |
 | L | searchlight |
 

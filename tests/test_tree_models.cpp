@@ -4,11 +4,12 @@
 #include "trees.h"
 
 TEST(TreeModelsTest, FitsIntoItsPictures) {
-    ASSERT_EQ((int)TreeModels::KINDS, (int)Forest::KINDS);
+    ASSERT_EQ((int)TreeModels::SPRUCE, (int)Forest::SPRUCE);
+    ASSERT_EQ((int)TreeModels::BIRCH, (int)Forest::BIRCH);
     for (int kind = 0; kind < TreeModels::KINDS; ++kind) {
         const auto mesh = TreeModels::build(kind);
         ASSERT_EQ(mesh.size() % 3, 0u);
-        EXPECT_GT(mesh.size(), 900u);
+        EXPECT_GT(mesh.size(), kind == TreeModels::BARE_BIRCH ? 700u : 900u);
         EXPECT_LT(mesh.size(), 3000u); // hundreds of them are close to the camera in a forest
         float highest = 0.0f, widest = 0.0f;
         for (const auto& v : mesh) {
@@ -40,9 +41,10 @@ TEST(TreeModelsTest, FoliageHasLeavesAndHoles) {
                 const bool leaf = image[y * N + x].a > 115;
                 covered += leaf;
                 // a branch only touches the border where it grows out of the trunk
-                if (leaf && (y == 0 || y == N - 1 || x == N - 1 || (kind == 1 && x == 0))) ++border;
+                if (leaf && ((y == 0 && kind != TreeModels::BARE_BIRCH) || y == N - 1 || x == N - 1 || (kind != TreeModels::SPRUCE && x == 0))) ++border;
             }
-        EXPECT_GT(covered, N * N * 3 / 10) << "kind " << kind;
+        EXPECT_GT(covered, N * N * (kind == TreeModels::BARE_BIRCH ? 0.08f : 0.30f)) // twigs are thin
+            << "kind " << kind;
         EXPECT_LT(covered, N * N * 8 / 10) << "kind " << kind;
         EXPECT_LT(border, N / 20) << "kind " << kind;
     }
