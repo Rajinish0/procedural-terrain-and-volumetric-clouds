@@ -42,4 +42,4 @@ You might need to fiddle with the CMakeLists.txt to include the path to your pac
 - water impl. inspiration: https://www.youtube.com/playlist?list=PLRIWtICgwaX23jiqVByUs0bqhnalNTNZh
 
 ## 2026 Update:
-Switch the opus branch to see the beauty Claude conjured, I will keep this old code as the main branch akin to a piece in a museum.
+Switch to the opus branch to see the beauty Claude conjured, I will keep this old code as the main branch akin to a piece in a museum.
