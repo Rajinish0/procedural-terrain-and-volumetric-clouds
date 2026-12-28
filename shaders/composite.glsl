@@ -190,7 +190,7 @@ float beaconOnSurface(vec3 p){
         vec3 v = p - beaconPos[i];
         if (abs(v.y) > 40.0) continue; // the beams stay close to the height of the lamp
         float d = length(v);
-        sum += beaconStrength[i] * smoothstep(0.9965, 0.9995, abs(dot(v / d, beaconDir[i]))) * exp(-d / 130.0) * smoothstep(3.0, 9.0, d);
+        sum += beaconStrength[i] * smoothstep(0.9945, 0.9995, dot(v / d, beaconDir[i])) * exp(-d / 130.0) * smoothstep(3.0, 9.0, d);
     }
     return sum;
 }
@@ -205,24 +205,21 @@ vec3 beacons(vec3 dir, float dist){
         // the beams stay close to the height of the lamp
         float reach = min(dist, distance + 330.0), y0 = -o.y, y1 = dir.y * reach - o.y;
         if (min(y0, y1) > 32.0 || max(y0, y1) < -38.0) continue;
-        for (int side = 0; side < 2; ++side){
-            vec3 b = side == 0 ? axis : -axis;
-            float db = dot(dir, b), od = dot(o, dir), ob = dot(o, b);
-            float s = clamp((od * db - ob) / max(1.0 - db * db, 1e-3), 0.0, 320.0);
-            float t = clamp(od + s * db, 0.0, dist);
-            float gap = length(dir * t - o - b * s);
-            float width = 0.35 + s * 0.030;
-            float beam = exp(-gap * gap / (width * width)) / (width * sqrt(max(1.0 - db * db, 0.02)));
-            sum += beaconStrength[i] * beam * exp(-s / 110.0) * smoothstep(0.0, 2.0, s) * 0.10 * (1.0 - hazeAmount(t, far));
+        float db = dot(dir, axis), od = dot(o, dir), ob = dot(o, axis);
+        float s = clamp((od * db - ob) / max(1.0 - db * db, 1e-3), 0.0, 320.0);
+        float t = clamp(od + s * db, 0.0, dist);
+        float gap = length(dir * t - o - axis * s);
+        float width = 0.35 + s * 0.030;
+        float beam = exp(-gap * gap / (width * width)) / (width * sqrt(max(1.0 - db * db, 0.02)));
+        sum += beaconStrength[i] * beam * exp(-s / 110.0) * smoothstep(0.0, 2.0, s) * 0.05 * (1.0 - hazeAmount(t, far));
 
-            // looking into the lamp
-            if (distance < dist + 1.5 && od > 0.0){
-                float d = length(dir * od - o);
-                float flash = pow(max(dot(-o / distance, b), 0.0), 500.0);
-                float size = 0.35 + distance * 0.0035;
-                sum += beaconStrength[i] * (1.0 - hazeAmount(distance, far))
-                     * (exp(-d * d / (size * size)) * (0.8 + 8.0 * flash) + flash * 0.5 / (1.0 + d * d / (size * size * 9.0)));
-            }
+        // looking into the lamp
+        if (distance < dist + 1.5 && od > 0.0){
+            float d = length(dir * od - o);
+            float flash = pow(max(dot(-o / distance, axis), 0.0), 300.0);
+            float size = 0.35 + distance * 0.0035;
+            sum += beaconStrength[i] * (1.0 - hazeAmount(distance, far))
+                 * (exp(-d * d / (size * size)) * (1.0 + 2.0 * flash) + flash * 0.12 / (1.0 + d * d / (size * size * 9.0)));
         }
     }
     return BEACON_COLOR * sum;
@@ -307,7 +304,7 @@ void main(){
         float beam = beamLight(p, normalize(beamPos - p)).g * 0.7;
         lit = mix(lit, 1.0, beam / (beam + sunColor.g * 0.5 + skyAmbient.g));
         col *= mix(vec3(0.42, 0.47, 0.56), vec3(1.0), lit);
-        if (night > 0.0) col *= 1.0 + 9.0 * BEACON_COLOR * beaconOnSurface(p);
+        if (night > 0.0) col *= 1.0 + 2.5 * BEACON_COLOR * beaconOnSurface(p);
         if (flareColor.g > 0.0){
             vec3 v = p - flarePos;
             col *= 1.0 + flareColor * (0.10 + 1.5 * night) / (1.0 + dot(v, v) / 1100.0);

@@ -42,6 +42,9 @@ struct Village{
     std::vector<Building> buildings[TYPES];
     bool hasLighthouse = false;
     glm::vec3 lamp = glm::vec3(0.0f); // of the lighthouse
+    bool turning = false; // it has a beam. Only a few do, otherwise the night looks like a disco
+    static constexpr float BEAM_REACH = 600.0f; // from further away you don't see it
+    static bool mayTurn(glm::ivec2 cell); // one of 3 x 3 cells
 
     // what the houses do to the ground around them: light at night, darkness next to walls, paths
     std::vector<glm::u8vec4> ground;

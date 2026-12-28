@@ -128,3 +128,32 @@ TEST(VillageTest, LighthousesShineAndPackagesHaveATarget) {
     EXPECT_EQ(day.beaconStrength[0], 0.0f);
     EXPECT_GT(night.beaconStrength[0], 0.0f);
 }
+
+// One or two beams at night, not a disco
+TEST(VillageTest, OnlyAFewLighthousesTurn) {
+    std::vector<glm::vec2> turning;
+    int lighthouses = 0;
+    for (int x = -10; x < 10; ++x) {
+        for (int y = -10; y < 10; ++y) {
+            const Village v = Village::generate({x, y}, WATER, true);
+            EXPECT_TRUE(v.hasLighthouse || !v.turning);
+            lighthouses += v.hasLighthouse;
+            if (v.turning) turning.push_back({v.lamp.x, v.lamp.z});
+        }
+    }
+    EXPECT_GT(turning.size(), 10u);
+    EXPECT_LT(turning.size() * 6, (size_t)lighthouses);
+    int places = 0, seen = 0, most = 0;
+    for (float x = -1900.0f; x <= 1900.0f; x += 100.0f) {
+        for (float y = -1900.0f; y <= 1900.0f; y += 100.0f) {
+            int near = 0;
+            for (glm::vec2 p : turning) near += glm::distance(p, {x, y}) < Village::BEAM_REACH;
+            seen += near;
+            most = std::max(most, near);
+            ++places;
+        }
+    }
+    printf("%d of %d turn, %.2f in reach, never more than %d\n", (int)turning.size(), lighthouses, (float)seen / places, most);
+    EXPECT_LT(seen, 2 * places);
+    EXPECT_LE(most, Lighting::BEACONS); // so none of them switches on or off suddenly
+}

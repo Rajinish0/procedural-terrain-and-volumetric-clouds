@@ -278,6 +278,7 @@ Village Village::generate(glm::ivec2 cell, float water, bool onlyPlan){
         const Building b{{place.x, floorOn(groundBelow(place, 0.0f, 5.2f, 5.2f)), place.y}, 0.0f, {4.4f, 16.0f, 4.4f}, 1.7f, white, random(0, 1), {0.33f, 0.030f, 0.022f}, 0.0f};
         v.buildings[LIGHTHOUSE].push_back(b);
         v.hasLighthouse = true;
+        v.turning = mayTurn(cell);
         v.lamp = b.position + glm::vec3(0.0f, b.size.y + 0.95f, 0.0f);
     }
 
@@ -495,15 +496,19 @@ const Village* Villages::find(glm::ivec2 cell) const{
     return it == entries.end() ? nullptr : &it->second.village;
 }
 
+bool Village::mayTurn(glm::ivec2 cell){
+    return ((cell.x % 3) + 3) % 3 == 0 && ((cell.y % 3) + 3) % 3 == 1;
+}
+
 void Villages::addLights(Lighting& lighting) const{
     if (!enabled) return;
     int count = 0;
     for (Cell c : nearest){
         const Village& v = entries.at(c).village;
-        if (!v.hasLighthouse) continue;
+        if (!v.hasLighthouse || !v.turning) continue;
         const float distance = glm::distance(v.lamp, camera);
         lighting.beaconPos[count] = v.lamp;
-        lighting.beaconStrength[count] = glm::smoothstep(0.30f, 0.65f, lighting.night) * glm::smoothstep(850.0f, 650.0f, distance);
+        lighting.beaconStrength[count] = glm::smoothstep(0.30f, 0.65f, lighting.night) * (1.0f - glm::smoothstep(0.6f * Village::BEAM_REACH, Village::BEAM_REACH, distance));
         if (++count == Lighting::BEACONS) break;
     }
 }

@@ -254,9 +254,9 @@ struct Lighting{
         for (int i = 0; i < BEACONS; ++i){
             const std::string index = "[" + std::to_string(i) + "]";
             shader.setVec3("beaconPos" + index, beaconPos[i]);
-            // a lighthouse has two beams in opposite directions. The time starts again after 1000 seconds,
+            // a lighthouse has one slow beam. The time starts again after 1000 seconds,
             // that is after full turns
-            const float angle = time / 12.5f * glm::two_pi<float>() + beaconPos[i].x; // every one is different
+            const float angle = time / 25.0f * glm::two_pi<float>() + beaconPos[i].x; // every one is different
             shader.setVec3("beaconDir" + index, glm::normalize(glm::vec3(std::cos(angle), -0.012f, std::sin(angle))));
             shader.setFloat("beaconStrength" + index, beaconStrength[i]);
         }
