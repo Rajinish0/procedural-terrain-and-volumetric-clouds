@@ -1,10 +1,10 @@
-![The yellow seaplane above a village with a lighthouse](docs/screenshot.png)
+![The yellow seaplane above a village with a lighthouse, a steam train passes behind the houses](docs/screenshot.png)
 
 A hobby project now with claude on the driving seat, no longer requires an NVIDIA GPU.
 
 The same place in the morning, at noon, at sunset and at night:
 
-![The same view in the morning, at noon, at sunset and at night](docs/day-night.jpg)
+![The seaplane above a village and a railway bridge, in the morning, at noon, at sunset and at night](docs/day-night.jpg)
 
 You start in a boat and carry packages from village to village, by day, in the morning mist, through thunderstorms and at night. A green flare goes up when they arrive:
 
@@ -12,9 +12,11 @@ You start in a boat and carry packages from village to village, by day, in the m
 
 Press B to get on a horse and ride over the land, from a walk to a gallop:
 
-![The horse at a gallop in the evening, in the morning mist between the trees, in the shallow water at a beach, and in a village](docs/horse.jpg)
+![The horse at a gallop in the evening, between the trees in the morning, along the beach, and in front of a church](docs/horse.jpg)
 
 Stop in shallow water and the horse drinks. A railway runs through the islands from west to east, over bridges and through tunnels, and a steam train stops at the villages. It brakes when you stand on the rails.
+
+![A steam train crosses a bridge between two cliffs, the sun sets behind it](docs/train.jpg)
 
 | Key | |
 |---|---|
