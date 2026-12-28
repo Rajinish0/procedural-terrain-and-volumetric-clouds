@@ -9,3 +9,10 @@ hoof_water : https://bigsoundbank.com/shoes-in-the-water-s0690.html and the thud
 
 by craigsmith, Freesound.org:
 saddle     : https://freesound.org/people/craigsmith/sounds/481831/
+
+The train, public domain (CC0). Short sounds that are played in the rhythm of the wheels:
+chuff      : https://freesound.org/people/birdOfTheNorth/sounds/623817/, lower, and the steam from
+             https://opengameart.org/content/steam-release-sounds
+steam      : https://opengameart.org/content/steam-release-sounds, slower
+whistle    : by Bidone, https://freesound.org/people/Bidone/sounds/71778/, with an echo
+train      : by sv650nut, https://freesound.org/people/sv650nut/sounds/404155/, a loop, only the low tones of the wheels

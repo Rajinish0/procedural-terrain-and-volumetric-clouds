@@ -50,4 +50,21 @@ vec3 villageTraces(vec2 p, float pixel){
     return sum;
 }
 
+// for the train and the horse, see Railway::light
+uniform float underground;   // 0 outside, 1 deep in a tunnel
+uniform vec3 tunnelLamps[3]; // the nearest ones
+const vec3 TUNNEL_COLOR = vec3(1.0, 0.70, 0.38);
+
+float lampPower(){ return mix(4.2, 1.6, night); } // by day the eyes are used to the sun
+
+vec3 tunnelLight(vec3 p, vec3 n){
+    vec3 sum = vec3(0.05);
+    for (int i = 0; i < 3; ++i){
+        vec3 d = tunnelLamps[i] - p;
+        float r = length(d);
+        sum += (0.30 + 0.70 * max(dot(n, d / r), 0.0)) / (1.0 + 0.06 * r * r);
+    }
+    return TUNNEL_COLOR * lampPower() * sum;
+}
+
 float lampsOn(){ return smoothstep(0.30, 0.75, night); }

@@ -1,4 +1,5 @@
 #include "trees.h"
+#include "track.h"
 #include "endless_terrain.h"
 #include "funcs.h"
 #include <glm/gtc/constants.hpp>
@@ -46,6 +47,7 @@ Forest Forest::plant(glm::ivec2 cell, float water, const Village& village){
 
     std::vector<Tree> found[TILES * TILES][KINDS], roomy[TILES * TILES][KINDS];
     std::vector<glm::vec2> apart; // where the roomy ones are
+    const auto tracks = Stretch::around(cell, 8.0f, water);
     for (int i = 0; i < 20000; ++i){
         const glm::vec2 local(random(0.0f, Village::CELL), random(0.0f, Village::CELL));
         const float dice = random(0, 1), size = random(0, 1), other = random(0, 1), color = random(0, 1), turn = random(0, 1);
@@ -86,6 +88,16 @@ Forest Forest::plant(glm::ivec2 cell, float water, const Village& village){
         tree.position = glm::vec3(p.x, ground - 0.12f - 0.18f * steep, p.y);
         tree.look = glm::u8vec4(byte(kind == SPRUCE ? 0.21f + 0.09f * other : 0.30f + 0.09f * turn), byte(color), byte(turn), byte(random(0, 1)));
         Village::measureHorizons(tree.position + Y_AXIS * tree.height * 0.6f, tree.horizons, 7.0f, 1.42f);
+
+        // nothing grows on the railway, or into it
+        bool cut = false;
+        for (const auto& track : tracks){
+            float above = 0.0f;
+            const float d = track->distanceTo(p, &above);
+            cut = cut || track->distanceToStation(p) < 0.8f + 0.17f * tree.height;
+            cut = cut || d < (above > tree.height + 1.5f ? 3.4f : 3.6f + 0.25f * tree.height);
+        }
+        if (cut) continue;
 
         grid[g.y * n + g.x] = local;
         const glm::ivec2 t = glm::min(glm::ivec2(local / Village::CELL * (float)TILES), TILES - 1);

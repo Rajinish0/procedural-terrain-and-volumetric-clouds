@@ -9,7 +9,9 @@ ShapeMesh::~ShapeMesh(){
 }
 
 void ShapeMesh::triangle(V a, V b, V c, V color, float material){
-    const V n = glm::normalize(glm::cross(b - a, c - a));
+    const V across = glm::cross(b - a, c - a);
+    if (glm::length(across) < 1e-12f) return; // nothing to see
+    const V n = glm::normalize(across);
     for (V p : {a, b, c}) vertices.push_back({p, n, color, material});
 }
 

@@ -16,7 +16,7 @@
 
 /*
 A horse to ride over the land. It speeds up from walk to trot to gallop, gets slower uphill, goes
-around trees by itself, and refuses cliffs and deep water.
+around trees by itself, and refuses cliffs and deep water. When it stands at the water, it drinks.
 */
 class Horse{
 public:
@@ -54,7 +54,9 @@ public:
     const HorsePose::Body& getBody() const { return body; }
 
     std::vector<Boat::Obstacle> obstacles;
+    bool covered = false; // in a tunnel: the camera can be below the ground
     bool ridden = false;
+    float waveStrength = 0.0f, waveTime = 0.0f; // of the water in front of its mouth
 
 private:
     void step(float dt);

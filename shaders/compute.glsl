@@ -23,6 +23,8 @@ uniform float time;
 const int   STEPS    = 72;
 const float MAX_DIST = 2800.0;
 const float NO_HIT   = 10000.0;
+const float FINE_STEP = 12.0;
+const float DETAIL_PER_STEP = 0.5; // far away the steps are longer than the details of the clouds
 
 const float bayer[16] = float[](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);
 
@@ -117,15 +119,47 @@ void main(){
     float phase1 = henyeyGreenstein(HG * 0.5, mu);
 
     float transmittance = 1.0, distSum = 0.0, weightSum = 0.0;
+    float pixel = 4.0 * invProjMat[1][1] / float(size.y); // two of them, at a distance of one
     vec3 light = vec3(0.0);
 
-    for (int i = 0; i < STEPS && transmittance > 0.02; ++i){
-        // steps grow with the distance, there is more to see close to the camera
-        float s = (float(i) + jitter) / float(STEPS);
-        float t = start + (end - start) * s * (0.4 + 0.6 * s);
-        float dt = (end - start) * (0.4 + 1.2 * s) / float(STEPS);
+    // Far away one step can be as long as a cloud is thick, and the dithering would show as grain.
+    // There the surface is searched, and followed by short steps from it
+    float fineEnd = -1.0, previous = start;
+    int fine = 0;
+
+    for (int i = 0, n = 0; i < STEPS && n < STEPS + 40 && transmittance > 0.02; ++n){
+        float t, dt;
+        if (fine > 0){
+            dt = FINE_STEP;
+            t = fineEnd + 0.5 * dt;
+            fineEnd += dt;
+            --fine;
+            if (t > end) break;
+        }
+        else {
+            // steps grow with the distance, there is more to see close to the camera
+            float s = (float(i) + jitter) / float(STEPS);
+            t = start + (end - start) * s * (0.4 + 0.6 * s);
+            dt = (end - start) * (0.4 + 1.2 * s) / float(STEPS);
+            ++i;
+            if (t < fineEnd) continue;
+        }
         vec3 p = camPos + dir * t;
-        float density = cloudDensity(p, true);
+        float width = max(t * pixel, DETAIL_PER_STEP * min(dt, 1.5 * FINE_STEP) * smoothstep(250.0, 900.0, t));
+        float density = cloudDensity(p, true, width);
+        if (fine == 0 && dt > 1.2 * FINE_STEP && density > 0.0 && fineEnd < previous){
+            float outside = previous, inside = t;
+            for (int k = 0; k < 4; ++k){
+                float middle = 0.5 * (outside + inside);
+                if (cloudDensity(camPos + dir * middle, true, width) > 0.0) inside = middle;
+                else outside = middle;
+            }
+            fineEnd = inside;
+            fine = 6;
+            previous = t;
+            continue;
+        }
+        previous = t;
         if (density <= 0.0) continue;
 
         // light that has scattered several times is absorbed less and has no direction left

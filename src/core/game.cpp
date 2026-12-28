@@ -131,6 +131,17 @@ namespace game {
 
 		Traffic::Horn horn;
 		while (world.traffic.hear(horn)) play("audio/horn.wav", horn.position, 0.9f, horn.pitch, 110.0f);
+		// The nearest train: the wheels are only a quiet rumble, the locomotive puffs in the rhythm of its rods
+		const Railway::Noise train = world.railway.listen(params->camera.position);
+		playLoop("audio/train.wav", (world.isFlying() ? 0.20f : 0.40f) * train.volume * std::sqrt(train.speed) * (starting ? 0.0f : brightness), 0.72f + 0.30f * train.speed);
+		Railway::Sound steam;
+		while (world.railway.hear(steam)){
+			const float vary = (float)std::rand() / RAND_MAX;
+			static int chuff = 0;
+			if (steam.kind == Railway::Sound::WHISTLE) play("audio/whistle.wav", steam.position, 0.55f, 1.0f, 120.0f);
+			else if (steam.kind == Railway::Sound::STEAM) play("audio/steam.wav", steam.position, 0.40f, 0.95f + 0.1f * vary, 28.0f);
+			else play(("audio/chuff" + std::to_string(1 + (chuff++ & 3)) + ".wav").c_str(), steam.position, 0.55f * steam.volume, 0.95f + 0.08f * vary, 40.0f, std::max(0.06f - steam.ago, 0.001f));
+		}
 		DynamicSystem::HoofSound hoof;
 		while (world.hear(hoof)){
 			// many recordings for every ground, never the same one twice in a row

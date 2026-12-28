@@ -1,5 +1,6 @@
 #include "horse.h"
 #include "engine_consts.h"
+#include "waves.h"
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <cmath>
@@ -116,6 +117,9 @@ void Horse::step(float dt){
     body.slope += (glm::clamp(std::atan(f - b), -0.8f, 0.8f) - body.slope) * approach(9.0f);
     body.tilt  += (glm::clamp(std::atan((l - r) / 0.7f), -0.5f, 0.5f) - body.tilt) * approach(9.0f);
 
+    waveTime += dt; // the steps are smaller than the frames
+    body.water = waterHeight + Waves::height(p + now * 1.75f, waveTime, waveStrength);
+    body.calm = waterHeight;
     pose.update(dt, body, ground);
 }
 
@@ -152,7 +156,7 @@ void Horse::moveCamera(Camera& camera, GLFWwindow* window, float dt){
     if (window && glfwGetKey(window, GLFW_KEY_C) == GLFW_PRESS)
         ChaseCamera::lookFrom(camera, target - Y_AXIS * 0.4f, nose * 4.2f - glm::cross(nose, Y_AXIS) * 2.6f + Y_AXIS * 0.3f);
 
-    const float height = std::max(ground({camera.position.x, camera.position.z}), waterHeight);
+    const float height = covered ? body.position.y : std::max(ground({camera.position.x, camera.position.z}), waterHeight);
     camera.position.y = std::max(camera.position.y, height + 0.7f);
 }
 

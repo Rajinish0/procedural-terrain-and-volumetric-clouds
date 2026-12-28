@@ -108,7 +108,8 @@ public:
 
     // Beyond DETAIL_DISTANCE another shader can take over. lodBias > 0 draws coarser meshes (used for
     // the water reflection)
-    void draw(Shader& shader, Shader& farShader, int lodBias = 0);
+    // special: for the chunk with that center, a third shader that is in use already, or nullptr
+    void draw(Shader& shader, Shader& farShader, int lodBias = 0, const std::function<Shader*(glm::vec2)>& special = nullptr);
     void draw(Shader& shader, int lodBias = 0) { draw(shader, shader, lodBias); }
 
     // The textures of the chunk with that center / SCALE. The shader has to be in use, false when

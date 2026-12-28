@@ -24,6 +24,7 @@ uniform vec2 corner;  // of the patch
 uniform float total;  // tufts or flowers in it, when it is close
 uniform int vertices; // of a blade
 uniform bool flowers;
+uniform vec4 track;   // of the railway, a point and the direction, twice as long for a tunnel. 0 if there is none
 
 const float PATCH = 10.0, RADIUS = 62.0, SCALE = 100.0, CELLS = 240.0; // see Grass and EndlessTerrain
 const float TAU = 6.2831853;
@@ -48,6 +49,8 @@ void main(){
     uvec3 seed = uvec3(ivec2(corner / PATCH) + 100000, gl_InstanceID * 2 + int(flowers));
     vec4 r = random(seed);
     vec2 p = corner + r.xy * PATCH;
+    float isTrack = length(track.zw);
+    if (isTrack > 0.0 && abs(dot(p - track.xy, vec2(-track.w, track.z))) / isTrack < (isTrack > 1.5 ? 4.6 : 2.3 + 0.5 * r.w)) return;
 
     // --- the ground below
     vec2 uv = (p - chunkCenter) / SCALE * vec2(1.0, -1.0) + 0.5;

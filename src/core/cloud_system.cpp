@@ -155,12 +155,12 @@ void CloudSystem::generateNoise(){
         GLuint id;
         glGenTextures(1, &id);
         glBindTexture(target, id);
-        glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(target, GL_TEXTURE_MIN_FILTER, target == GL_TEXTURE_3D ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
         glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(target, GL_TEXTURE_WRAP_S, GL_REPEAT);
         glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_REPEAT);
         glTexParameteri(target, GL_TEXTURE_WRAP_R, GL_REPEAT);
-        if (target == GL_TEXTURE_3D) glTexStorage3D(target, 1, GL_RGBA8, size, size, size);
+        if (target == GL_TEXTURE_3D) glTexStorage3D(target, 6, GL_RGBA8, size, size, size);
         else                         glTexStorage2D(target, 1, GL_RGBA8, size, size);
         return id;
     };
@@ -184,7 +184,13 @@ void CloudSystem::generateNoise(){
     glBindImageTexture(1, weatherTextureId, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
     generator.setInt("kind", 2);
     glDispatchCompute(512 / 8, 512 / 8, 1);
-    glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
+    glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_TEXTURE_UPDATE_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+
+    // smaller versions for the clouds that are far away
+    for (GLuint id : {shapeTextureId, detailTextureId}){
+        glBindTexture(GL_TEXTURE_3D, id);
+        glGenerateMipmap(GL_TEXTURE_3D);
+    }
 }
 
 GLuint CloudSystem::createTarget(glm::ivec2 size, GLenum format){

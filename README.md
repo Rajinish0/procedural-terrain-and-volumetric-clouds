@@ -14,6 +14,8 @@ Press B to get on a horse and ride over the land, from a walk to a gallop:
 
 ![The horse at a gallop in the evening, in the morning mist between the trees, in the shallow water at a beach, and in a village](docs/horse.jpg)
 
+Stop in shallow water and the horse drinks. A railway runs through the islands from west to east, over bridges and through tunnels, and a steam train stops at the villages. It brakes when you stand on the rails.
+
 | Key | |
 |---|---|
 | W, A, S, D | sail, ride or fly |

@@ -247,6 +247,54 @@ TEST(Horse, WadesButDoesNotSwim){
     EXPECT_LT(horse.getWading(), 0.95f);
 }
 
+// Nobody presses a key: the lips are in the water, wherever it stands
+TEST(Horse, DrinksWhenItStandsAtTheWater){
+    for (float steep : {0.06f, 0.12f, 0.22f}) for (float deep : {-0.25f, -0.10f, 0.08f, 0.20f, 0.45f, 0.75f}) for (float waves : {0.0f, 1.0f}){
+        auto beach = [&](glm::vec2 p){ return WATER - deep + p.y * steep; }; // down to the north
+        Horse horse(DIRECTORY, WATER, beach);
+        horse.ridden = true;
+        horse.waveStrength = waves;
+        horse.place({0, 0}, 0);
+        HorsePose& pose = horse.getPose();
+        bool goesUp = false;
+        int gulps = 0, frames = 0;
+        float worst = 0.0f, last = 0.0f;
+        for (int i = 0; i < 12 * 60; ++i){
+            horse.update(1 / 60.0f);
+            EXPECT_LT(std::fabs(pose.getDrinking() - last), 0.03f);
+            // it never stops half way down
+            if (pose.getDrinking() < last && last < 1.0f && !goesUp) FAIL() << steep << " " << deep << " " << waves << " at " << last;
+            goesUp = pose.getDrinking() < last;
+            last = pose.getDrinking();
+            gulps += pose.gulped();
+            if (last < 1.0f) continue;
+            ++frames;
+            const glm::vec3 lips = pose.getLips(horse.getBody());
+            const float bottom = beach({lips.x, lips.z}); // sometimes the wave goes back
+            if (horse.getBody().water > bottom + 0.05f) worst = std::max(worst, std::fabs(lips.y - horse.getBody().water + 0.025f));
+            EXPECT_GT(lips.y, beach({lips.x, lips.z}) - 0.01f);
+        }
+        if (deep < 0.0f && frames == 0) continue; // too far away from the water, it doesn't even try
+        EXPECT_GT(frames, 7 * 60) << steep << " " << deep;
+        EXPECT_NEAR(gulps, frames / 60.0f / HorsePose::GULP, 1.1f);
+        EXPECT_LT(worst, waves > 0.0f && deep < 0.0f ? 0.25f : 0.03f) << steep << " " << deep << " " << waves;
+        // and off it goes
+        ride(horse, 1.2f, -1);
+        EXPECT_EQ(pose.getDrinking(), 0.0f);
+    }
+}
+
+TEST(Horse, DrinksOnlyWater){
+    Horse dry(DIRECTORY, WATER, meadow), away(DIRECTORY, WATER, [](glm::vec2 p){ return WATER - 0.1f + p.y * 0.1f; });
+    dry.place({0, 0}, 0);
+    away.place({0, 0}, 180); // looks at the land
+    for (int i = 0; i < 40 * 60; ++i) for (Horse* h : {&dry, &away}){
+        h->ridden = true;
+        h->update(1 / 60.0f);
+        ASSERT_EQ(h->getPose().getDrinking(), 0.0f);
+    }
+}
+
 TEST(Horse, NotThroughTreesAndHouses){
     std::mt19937 random(4);
     std::uniform_real_distribution<float> any(0.0f, 1.0f);

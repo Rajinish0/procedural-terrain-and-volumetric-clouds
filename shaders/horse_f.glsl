@@ -83,6 +83,7 @@ void main(){
     light += sunColor * around * sunlit * (0.6 - 0.4 * N.y); // the lit meadow around it
     light += fromGround(vec3(0.10, 0.11, 0.06), altitude) * (0.5 - 0.5 * N.y); // from the grass
     light += beamLight(world, N);
+    light = light * (1.0 - underground) + (underground > 0.0 ? underground * open * tunnelLight(world, N) : vec3(0.0));
     vec3 col = albedo * light;
 
     // fur shines softly, and glows at the edges when the light comes from behind
@@ -94,7 +95,7 @@ void main(){
     }
     float edge = pow(1.0 - saturate(dot(N, V)), 4.0);
     col += gloss * sunColor * sun * pow(max(dot(N, H), 0.0), layer == METAL ? 60.0 : mix(9.0, 60.0, soaked));
-    col += sheen * albedo * edge * (skyAmbient + sunColor * sunlit * pow(saturate(dot(-V, sunDirection)), 2.0) * 1.6);
+    col += (1.0 - underground) * sheen * albedo * edge * (skyAmbient + sunColor * sunlit * pow(saturate(dot(-V, sunDirection)), 2.0) * 1.6);
     vec3 R = reflect(-V, N);
     col += soaked * (0.03 + 0.4 * edge) * skyColor(vec3(R.x, abs(R.y), R.z)) * 0.6;
     if (layer == EYE || layer == METAL){

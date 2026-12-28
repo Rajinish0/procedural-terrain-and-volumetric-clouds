@@ -46,7 +46,11 @@ struct Village{
     // what the houses do to the ground around them: light at night, darkness next to walls, paths
     std::vector<glm::u8vec4> ground;
 
-    static Village generate(glm::ivec2 cell, float waterHeight);
+    // onlyPlan: without the light on the walls and on the ground, that takes the longest, and before the railway came
+    static Village generate(glm::ivec2 cell, float waterHeight, bool onlyPlan = false);
+
+    // Tears down everything that is in the way of the railway, see track.h
+    void clearTrack(glm::ivec2 cell, float waterHeight);
 
     // height of the drawn terrain in world units
     static float height(glm::vec2 world, int octaves = 8);

@@ -63,6 +63,9 @@ public:
     void spray(const Jet& jet);
     // a hoof in shallow water, or on dry sand
     void step(glm::vec3 p, glm::vec2 velocity, float strength, bool inWater);
+    // somebody drinks there, and then the mouth is wet for a while (1 .. 0)
+    void sip(glm::vec3 lips);
+    void drip(glm::vec3 lips, float wet, float dt);
     void addSound(Sound sound) { sounds.push_back(sound); }
 
     bool hear(Sound& sound);
@@ -120,6 +123,8 @@ private:
     std::vector<Drop> drops;
     unsigned int added = 0;
     std::vector<Ring> rings;
+    static float lifeOf(const Ring& r){ return r.strength < 0.1f ? 2.6f : 4.0f + 6.0f * r.strength; } // seconds, see w_f.glsl
+    void addRing(glm::vec2 p, float strength);
     std::vector<Sound> sounds;
 
     ShapeMesh meshes[2];

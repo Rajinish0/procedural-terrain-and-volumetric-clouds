@@ -236,7 +236,7 @@ bool boxInFrustum(const glm::mat4& viewProj, glm::vec3 lo, glm::vec3 hi){
 	return true;
 }
 
-void EndlessTerrain::draw(Shader& closeShader, Shader& farShader, int lodBias){
+void EndlessTerrain::draw(Shader& closeShader, Shader& farShader, int lodBias, const std::function<Shader*(glm::vec2)>& special){
 
 	int x = std::floor(player.position.x / scale + 0.5f);
 	int y = std::floor(player.position.z / scale + 0.5f);
@@ -280,7 +280,14 @@ void EndlessTerrain::draw(Shader& closeShader, Shader& farShader, int lodBias){
 
 		// they are sorted by distance, so this changes only once
 		const float dist = glm::length(glm::vec2(offset));
-		Shader& shader = dist < DETAIL_DISTANCE ? closeShader : farShader;
+		Shader* other = special ? special(glm::vec2(center.x, center.z)) : nullptr;
+		if (other){
+			other->setInt("heightMap", 1);
+			other->setInt("lightMap", 2);
+			other->setInt("normalMap", 9);
+			used = other;
+		}
+		Shader& shader = other ? *other : dist < DETAIL_DISTANCE ? closeShader : farShader;
 		if (&shader != used) shader.use();
 		used = &shader;
 

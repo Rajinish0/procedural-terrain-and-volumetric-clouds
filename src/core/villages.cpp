@@ -1,4 +1,5 @@
 #include "villages.h"
+#include "track.h"
 #include "endless_terrain.h"
 #include "engine_consts.h"
 #include "perlin.h"
@@ -61,7 +62,46 @@ bool Village::isPath(glm::vec2 p) const{
     return ground[texel.y * GROUND_SIZE + texel.x].b > 25;
 }
 
-Village Village::generate(glm::ivec2 cell, float water){
+void Village::clearTrack(glm::ivec2 cell, float water){
+    const auto tracks = Stretch::around(cell, 0.0f, water);
+    auto isInTheWay = [&](const Building& b, float room){
+        const glm::vec2 p(b.position.x, b.position.z), half(b.size.x * 0.5f, b.size.z * 0.5f), front = frontOf(b.yaw), right = rightOf(b.yaw);
+        for (const auto& track : tracks){
+            if (track->distanceTo(p) > glm::length(half) * 2.0f + 8.0f) continue;
+            for (const Stretch::Point& q : track->points){
+                if (!Stretch::isOpen(q)) continue;
+                const glm::vec2 way = glm::vec2(q.position.x, q.position.z) - p, local(glm::dot(way, right), glm::dot(way, front));
+                // piers begin at their position and reach into the water
+                const glm::vec2 out = glm::abs(local - (&b >= buildings[PIER].data() && &b < buildings[PIER].data() + buildings[PIER].size() ? glm::vec2(0.0f, half.y) : glm::vec2(0.0f))) - half;
+                if (glm::length(glm::max(out, 0.0f)) < room) return true;
+            }
+            // the platform
+            for (const Stop* stop : {&track->from, &track->to}){
+                if (!stop->station) continue;
+                const glm::vec2 middle = glm::vec2(stop->position.x, stop->position.z) + glm::vec2(-stop->along.y, stop->along.x) * stop->side * 3.4f;
+                for (float t = -34.5f; t < 35.0f; t += 1.5f){ // with the ramps
+                    const glm::vec2 way = middle + stop->along * t - p;
+                    if (glm::length(glm::max(glm::abs(glm::vec2(glm::dot(way, right), glm::dot(way, front))) - half, 0.0f)) < 2.4f) return true;
+                }
+            }
+        }
+        return false;
+    };
+    if (tracks.empty()) return;
+    // the church doesn't work without its tower
+    if (!buildings[TOWER].empty() && (isInTheWay(buildings[TOWER][0], 3.6f) || isInTheWay(buildings[HOUSE][0], 3.6f))){
+        buildings[TOWER].clear();
+        buildings[HOUSE].erase(buildings[HOUSE].begin());
+    }
+    for (int type : {HOUSE, LIGHTHOUSE, PIER, BOAT}){
+        std::vector<Building> left;
+        for (const Building& b : buildings[type]) if (!isInTheWay(b, 3.6f)) left.push_back(b);
+        buildings[type].swap(left);
+    }
+    hasLighthouse = !buildings[LIGHTHOUSE].empty();
+}
+
+Village Village::generate(glm::ivec2 cell, float water, bool onlyPlan){
     Village v;
     std::mt19937 generator((unsigned)cell.x * 73856093u ^ (unsigned)cell.y * 19349663u ^ 5u);
     auto random = [&](float from, float to){
@@ -241,6 +281,8 @@ Village Village::generate(glm::ivec2 cell, float water){
         v.lamp = b.position + glm::vec3(0.0f, b.size.y + 0.95f, 0.0f);
     }
 
+    if (onlyPlan) return v;
+    v.clearTrack(cell, water);
     for (auto& list : v.buildings)
         for (Building& b : list)
             measureHorizons(b.position + Y_AXIS * b.size.y * 0.6f, b.horizons, 6.0f, 1.3f);
@@ -274,7 +316,8 @@ Village Village::generate(glm::ivec2 cell, float water){
             if (type == HOUSE) doors.push_back(door);
         }
     }
-    for (glm::vec2 s : shores) doors.push_back(s - glm::normalize(s - center + 0.001f) * 1.5f);
+    for (glm::vec2 s : shores)
+        if (std::any_of(v.buildings[PIER].begin(), v.buildings[PIER].end(), [s](const Building& b){ return glm::distance(s, glm::vec2(b.position.x, b.position.z)) < 3.0f; })) doors.push_back(s - glm::normalize(s - center + 0.001f) * 1.5f);
     // every door has a path to the nearest one that is closer to the middle
     std::sort(doors.begin(), doors.end(), [&](glm::vec2 a, glm::vec2 b){ return glm::distance(a, center) < glm::distance(b, center); });
     for (size_t i = 1; i < doors.size(); ++i){
@@ -342,7 +385,7 @@ void Villages::update(glm::vec3 position){
             }
         }
         if (!found) break;
-        pending[next] = std::async(std::launch::async, Village::generate, glm::ivec2(next.first, next.second), waterHeight);
+        pending[next] = std::async(std::launch::async, Village::generate, glm::ivec2(next.first, next.second), waterHeight, false);
     }
 
     nearest.clear();

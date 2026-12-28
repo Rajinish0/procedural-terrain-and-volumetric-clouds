@@ -10,12 +10,14 @@
 How a horse moves its legs. There are no recorded animations: every hoof is set down on the ground
 where the horse will need it and stays there until it is lifted again, and the leg follows. The order
 and the rhythm of the hooves come from the speed: walk, trot or gallop.
+When it stands still and its mouth reaches the water, it drinks.
 No OpenGL needed.
 */
 class HorsePose{
 public:
     enum Leg {HIND_LEFT, HIND_RIGHT, FRONT_LEFT, FRONT_RIGHT, LEGS};
     enum Gait {WALK, TROT, GALLOP};
+    static constexpr float GULP = 0.72f; // seconds
 
     struct Body{
         glm::vec3 position = glm::vec3(0.0f); // on the ground below the middle
@@ -23,6 +25,7 @@ public:
         float speed = 0.0f;                   // forwards
         float turn = 0.0f;                    // radians per second, to the right
         float slope = 0.0f, tilt = 0.0f;      // of the ground in radians: up in front, down on the right side
+        float water = -1e6f, calm = -1e6f;    // height of the water in front of it, with and without waves
         bool rider = true;
     };
     struct Step{ glm::vec3 position; float strength, ago; }; // a hoof that touched the ground, some seconds ago
@@ -41,6 +44,13 @@ public:
     static glm::mat4 getModel(const Body& body);
 
     bool stepped(Step& step);
+    bool gulped(); // it has just swallowed some water
+
+    // 0 the head is up .. 1 the lips are in the water
+    float getDrinking() const { return glm::smoothstep(0.0f, 1.0f, lowered); }
+    // 1 .. 0, the mouth is still wet after that
+    float getDripping() const { return drinks ? 0.0f : dripping; }
+    glm::vec3 getLips(const Body& body) const;
 
     Gait getGait() const { return gait; }
     float getCycle() const { return cycle; }
@@ -65,7 +75,8 @@ private:
     void land(int leg, const Body& body, const Ground& ground, float after);
     glm::vec3 home(int leg) const;   // where the hoof stands when nothing moves, in the model
 
-    void solve(const Body& body);
+    void solve(const Body& body, const Ground& ground);
+    void solveNeck(const Body& body, const Ground& ground, const glm::mat3& ribs, const float raise[4], const float aside[4]);
     void solveFront(int leg, const Body& body);
     void solveHind(int leg, const Body& body);
     void solveRider(const Body& body);
@@ -85,6 +96,11 @@ private:
     float duty = 0.62f;      // how much of the cycle a hoof stays on the ground
     float moving = 0.0f, trotting = 0.0f, galloping = 0.0f; // 0..1
     float grazing = 0.0f, idle = 0.0f;
+    float lowered = 0.0f, dripping = 0.0f, gulp = 0.0f; // drinking
+    float lowest = 0.0f;     // that far down the mouth can go, in the model
+    glm::vec3 target = glm::vec3(0.0f); // where it drinks, in the model
+    float bottom = -1e6f;    // height of the ground there
+    bool drinks = false, reaches = false, swallowed = false;
     float bend = 0.0f;       // to the side, in curves
     float braking = 0.0f, lastSpeed = 0.0f;
     float pitch = 0.0f, bob = 0.0f;

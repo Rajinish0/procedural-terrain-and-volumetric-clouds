@@ -21,9 +21,29 @@ uniform bool haze; // only for the reflection, the main image gets its haze in c
 
 out vec4 fragcol;
 
+#ifdef TUNNELS
+uniform vec4 cuts[64]; // two points on the rails each, see Railway::cut
+uniform int cutCount;
+
+bool isInTunnel(vec3 p){
+    for (int i = 0; i < cutCount; ++i){
+        vec3 a = cuts[2*i].xyz, d = cuts[2*i + 1].xyz - a;
+        vec2 q = p.xz - a.xz;
+        float along = length(d.xz), t = dot(q, d.xz) / (along * along);
+        if (t < -0.06 || t > 1.06) continue;
+        float x = abs(q.x * d.z - q.y * d.x) / along, y = p.y - a.y - d.y * t;
+        if (x < 2.5 && y > -1.9 && y < 2.9 + 2.5 * sqrt(max(1.0 - x * x / 6.25, 0.0))) return true;
+    }
+    return false;
+}
+#endif
+
 const vec4 PLAIN = vec4(0.5); // what a picture looks like from far away
 
 void main(){
+#ifdef TUNNELS
+    if (isInTunnel(fragpos)) discard;
+#endif
     vec2 slope = texture(normalMap, heightCoord).rg * 2.0 - 1.0;
     vec3 N = normalize(vec3(slope.x, sqrt(max(1.0 - dot(slope, slope), 0.0)), slope.y) * normalScale);
     vec4 last = texture(lightMap, vec3(lightCoord, 2.0));

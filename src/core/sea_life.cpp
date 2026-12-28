@@ -91,7 +91,7 @@ void SeaLife::update(float dt, glm::vec3 player, glm::vec2 velocity, bool sailin
     }
     drops.erase(std::remove_if(drops.begin(), drops.end(), [&](const Drop& d){ return d.age >= d.life || d.position.y < waterHeight - 0.4f; }), drops.end());
     for (Ring& r : rings) r.age += dt;
-    rings.erase(std::remove_if(rings.begin(), rings.end(), [](const Ring& r){ return r.age > 4.0f + 6.0f * r.strength; }), rings.end());
+    rings.erase(std::remove_if(rings.begin(), rings.end(), [](const Ring& r){ return r.age > lifeOf(r); }), rings.end());
 }
 
 bool SeaLife::callWhale(glm::vec2 player, glm::vec2 direction, bool jump, const std::vector<glm::vec2>& others){
@@ -443,8 +443,25 @@ void SeaLife::splash(glm::vec3 p, glm::vec2 velocity, float strength){
         }
         add(d, i % 3 == 0 ? MIST : DROP, i % 3 == 0 ? 0.34f : 0.8f);
     }
+    addRing({p.x, p.z}, strength);
+}
+
+void SeaLife::addRing(glm::vec2 p, float strength){
     if ((int)rings.size() >= RINGS) rings.erase(std::min_element(rings.begin(), rings.end(), [](const Ring& a, const Ring& b){ return a.strength < b.strength; }));
-    rings.push_back({{p.x, p.z}, 0.0f, strength});
+    rings.push_back({p, 0.0f, strength});
+}
+
+void SeaLife::sip(glm::vec3 p){ addRing({p.x, p.z}, 0.05f); }
+
+void SeaLife::drip(glm::vec3 p, float wet, float dt){
+    if (random(0.0f, 1.0f) > 16.0f * wet * wet * dt) return;
+    Drop d{};
+    d.position = p + glm::vec3(random(-0.04f, 0.04f), -0.02f, random(-0.04f, 0.04f));
+    d.velocity = glm::vec3(0.0f, -0.2f, 0.0f);
+    d.start = random(0.007f, 0.012f);
+    d.life = 1.2f;
+    add(d, DROP, 0.9f);
+    if (random(0.0f, 1.0f) < 0.35f) addRing({p.x, p.z}, 0.03f);
 }
 
 // A low, flat fan: most of the water goes out to the side, some of it is pulled along

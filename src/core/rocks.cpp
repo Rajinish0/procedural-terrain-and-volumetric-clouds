@@ -1,4 +1,5 @@
 #include "rocks.h"
+#include "track.h"
 #include "endless_terrain.h"
 #include "trees.h"
 #include <glm/gtc/constants.hpp>
@@ -74,6 +75,8 @@ Boulders Boulders::scatter(glm::ivec2 cell, float water, const Village& village)
     const glm::vec2 corner = glm::vec2(cell) * Village::CELL;
     std::vector<Rock> found[TILES * TILES];
 
+    const auto tracks = Stretch::around(cell, 8.0f, water);
+
     // how deep they may lie in the water: boats must not run into them where they still float
     const float DEEPEST = Boat::DRAFT * 0.8f;
     auto put = [&](glm::vec2 p, float size, float sunk){
@@ -83,6 +86,7 @@ Boulders Boulders::scatter(glm::ivec2 cell, float water, const Village& village)
         if (ground < water - DEEPEST) return;
         const float house = village.toHouse(p);
         if (house < size + 2.5f || (house < 60.0f && (village.isPath(p + size) || village.isPath(p - size) || village.isPath(p)))) return;
+        if (std::any_of(tracks.begin(), tracks.end(), [&](const auto& track){ return track->distanceTo(p) < size + 3.2f || track->distanceToStation(p) < size + 0.5f; })) return;
         Rock rock;
         rock.position = glm::vec3(p.x, ground + size * (0.30f - sunk), p.y);
         rock.size = size;

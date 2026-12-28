@@ -64,6 +64,11 @@ vec3 splashRings(vec2 p){
         float strength = rings[i].w, age = rings[i].z;
         if (strength <= 0.0) continue;
         vec2 v = p - rings[i].xy;
+        if (strength < 0.1){ // only a drop or a mouth: small rings without foam
+            float d = length(v), gap = (d - 0.05 - 0.34 * age) / (0.05 + 0.03 * age), left = 1.0 - age / 2.6;
+            sum.yz += v / max(d, 0.01) * sin(gap * 3.0) * exp(-gap * gap * 0.6) * left * left * strength * 12.0;
+            continue;
+        }
         float d = length(v), size = 0.6 + 4.2 * strength, front = size * 0.6 + age * (1.6 + 1.4 * strength);
         if (d > front + 3.0) continue;
         float last = 4.0 + 6.0 * strength, fade = 1.0 - smoothstep(0.3, 1.0, age / last);

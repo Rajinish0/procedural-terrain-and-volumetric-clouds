@@ -14,6 +14,7 @@
 #include "ground.h"
 #include "horse.h"
 #include "lighting.h"
+#include "railway.h"
 #include "rain.h"
 #include "rocks.h"
 #include "sea_life.h"
@@ -37,7 +38,7 @@ public:
     void update(float dt);
     void draw(FrameBuffer& fbo);
     // on top of the finished picture, see Rain::draw
-    void drawRain(GLuint depthTexture, float fade);
+    void drawRain(GLuint depthTexture, float fade); // and the smoke of the trains
     void addConfigParamsToImgui();
 
     void setLighting(const Lighting& lighting);
@@ -71,6 +72,7 @@ public:
     Boat boat;
     Horse horse;
     Traffic traffic;
+    Railway railway;
     SeaLife seaLife;
     std::vector<glm::mat4> crates; // packages of the boat, see Deliveries::place
     bool waiting = false;          // nobody has started yet, the airplane stays where it is
@@ -92,9 +94,13 @@ private:
            rockShader{"shaders/rock_v.glsl", "shaders/rock_f.glsl"},
            rockShadowShader{"shaders/rock_v.glsl", "shaders/depth_f.glsl"},
            farTerrainShader{"shaders/e_v.glsl", "shaders/e_far_f.glsl"},
+           tunnelTerrainShader{"shaders/e_v.glsl", "shaders/e_tunnel_f.glsl"},
+           smokeShader{"shaders/smoke_v.glsl", "shaders/smoke_f.glsl"},
            grassShader{"shaders/grass_v.glsl", "shaders/grass_f.glsl"},
            boatShader{"shaders/boat_v.glsl", "shaders/boat_f.glsl"},
            horseShader{"shaders/horse_v.glsl", "shaders/horse_f.glsl"},
+           railwayShader{"shaders/railway_v.glsl", "shaders/railway_f.glsl"},
+           railwayShadowShader{"shaders/railway_v.glsl", "shaders/depth_f.glsl"},
            animalShader{"shaders/animal_v.glsl", "shaders/animal_f.glsl"},
            sprayShader{"shaders/spray_v.glsl", "shaders/spray_f.glsl"};
 
@@ -143,6 +149,7 @@ private:
     void drawHorse(bool reflected);
     void drawCrates(bool reflected);
     void drawTraffic(bool reflected);
+    void drawRailway(bool reflected);
     void drawAnimals(bool reflected);
     void drawAirplane(bool reflected);
     void drawBirds(bool reflected);

@@ -11,7 +11,8 @@ float Grass::left(float distance){
     return glm::mix(1.0f, 0.22f, glm::smoothstep(8.0f, 48.0f, distance));
 }
 
-void Grass::draw(Shader& shader, EndlessTerrain& terrain, const Camera& camera, const glm::mat4& viewProj){
+void Grass::draw(Shader& shader, EndlessTerrain& terrain, const Camera& camera, const glm::mat4& viewProj,
+                 const std::function<glm::vec4(glm::vec2)>& railway){
     static_assert((int)SCALE % (2 * (int)PATCH) == 0, "a patch has to lie in a single chunk");
     if (!enabled || camera.position.y > waterHeight + 48.0f + RADIUS) return;
     if (!VAO) glGenVertexArrays(1, &VAO);
@@ -41,6 +42,7 @@ void Grass::draw(Shader& shader, EndlessTerrain& terrain, const Camera& camera, 
                     const bool bent = distance < BLADES_UNTIL;
                     const int blades = 6, vertices = bent ? 9 : 3;
                     shader.setVec2("corner", a);
+                    shader.setVec4("track", railway(a + 0.5f * PATCH));
                     shader.setInt("vertices", vertices);
                     shader.setBool("flowers", false);
                     shader.setFloat("total", (float)TUFTS);

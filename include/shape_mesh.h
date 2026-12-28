@@ -10,7 +10,7 @@
 #include <vector>
 
 /*
-Builds the models of the boats and of the animals in the sea from simple shapes.
+Builds the models of the boats, the trains and the animals in the sea from simple shapes.
 Boats: right is +x, up +y, the bow looks to -z and the waterline is at y = 0. What the "color"
 means depends on the material, see boat_f.glsl. Animals: see SeaLife::createMeshes.
 */
@@ -25,6 +25,7 @@ public:
     ShapeMesh(const ShapeMesh&) = delete;
     ShapeMesh& operator=(const ShapeMesh&) = delete;
 
+    void add(const Vertex& v) { vertices.push_back(v); }
     void triangle(V a, V b, V c, V color, float material);
     void quad(V a, V b, V c, V d, V color, float material);
     void box(V lo, V hi, V color, float material);
@@ -50,6 +51,8 @@ public:
 
     void upload(); // when everything has been added
     bool isReady() const { return VAO != 0; }
+    const std::vector<Vertex>& getVertices() const { return vertices; } // empty after upload
+    std::vector<Vertex>& getVertices() { return vertices; }
     void draw() const;
 
 private:
