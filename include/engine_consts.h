@@ -56,7 +56,9 @@ namespace REngine{
     constexpr float FAR_VIEW           = 900.0f;
     constexpr float NEAR_VIEW          = 0.1f;
 
-    // direction *towards* the sun when the game starts, see SunPath in lighting.h for the rest of the day
+    // The game begins at sunset, an hour takes 30 seconds. 15.3 is the sunny afternoon it had before
+    constexpr float START_HOUR = 17.45f;
+    // direction *towards* the sun in that afternoon, see SunPath in lighting.h for the rest of the day
     inline const glm::vec3 SUN_DIRECTION = glm::normalize(glm::vec3(-0.75f, 0.52f, -0.50f));
 };
 

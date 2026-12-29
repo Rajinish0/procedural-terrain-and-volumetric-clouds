@@ -336,6 +336,7 @@ namespace game {
 			// it is only in the way when the village is already below
 			lighting.targetStrength = glm::smoothstep(nearby, nearby * 2.2f, glm::distance(glm::vec2(pointer.x, pointer.z), glm::vec2(p.x, p.z)));
 		}
+		params->cloudSystem.addMountainShade(lighting);
 		params->terrainSystem.setLighting(lighting);
 		params->cloudSystem.setLighting(lighting);
 		if (lighting.flash > 0.0f) params->cloudSystem.setBolt(weather.getBolt());

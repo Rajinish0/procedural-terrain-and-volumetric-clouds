@@ -7,6 +7,7 @@ layout (rgba8, binding = 0) uniform writeonly image2D imgOutput;
 
 #include "common.glsl"
 #include "clouds.glsl"
+#include "mountain_shade.glsl"
 
 uniform sampler2D sceneTexture;
 uniform sampler2D depthTexture;
@@ -323,7 +324,7 @@ void main(){
             vec3 v = p - strikePos;
             col *= 1.0 + FLASH_COLOR * flash * (1.1 + 5.0 * night) / (1.0 + dot(v, v) / 90000.0);
         }
-        col = mix(col, hazeColor(dir), hazeAmount(dist, far));
+        col = applyHaze(col, camPos, p, far, sunInAir(camPos, p));
     }
     else {
         dist = NO_HIT;

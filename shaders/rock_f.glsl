@@ -61,6 +61,6 @@ void main(){
                          + fromGround(vec3(0.16, 0.13, 0.09), altitude) * max(0.0, 0.6 - 0.6 * dot(N, sunDirection) * lightStrength) * open + beamLight(world, N));
     col += splashed * (1.0 - wet) * skyColor(reflect(-V, N)) * 0.04;
 
-    if (haze) col = mix(reflectedFog(col, world, camPos), hazeColor(-V), hazeAmount(dist, 900.0));
+    if (haze) col = applyHaze(reflectedFog(col, world, camPos), camPos, world, 900.0);
     fragcol = vec4(col, 1.0);
 }

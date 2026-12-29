@@ -57,7 +57,7 @@ void main(){
     light += beamLight(world, N) * 0.4;
     vec3 col = mix(vec3(0.88), vec3(0.24, 0.235, 0.235), dark * (1.0 - 0.65 * smoothstep(0.0, 0.6, time)) * (1.0 - 0.6 * night)) * (0.80 + 0.35 * n) * light;
     col += vec3(1.0, 0.36, 0.10) * 0.16 * night * dark * exp(-time * 45.0); // the glow of the fire
-    col = mix(col, hazeColor(dir), hazeAmount(dist, 900.0));
+    col = applyHaze(col, camPos, world, 900.0);
 
     vec3 x = col * 0.80; // the same tone mapping as in composite.glsl
     x = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);

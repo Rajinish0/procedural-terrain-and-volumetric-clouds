@@ -207,6 +207,6 @@ void main(){
     if (material != GLASS && material != LAMP) col += wetShine(N, V) * open * 0.7;
     col += gloss * sunColor * sun * pow(max(dot(R, sunDirection), 0.0), 90.0) * 1.1;
 
-    if (haze) col = mix(reflectedFog(col, world, camPos), hazeColor(-V), hazeAmount(dist, 900.0));
+    if (haze) col = applyHaze(reflectedFog(col, world, camPos), camPos, world, 900.0);
     fragcol = vec4(col, 1.0);
 }

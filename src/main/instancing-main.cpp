@@ -74,6 +74,7 @@ static void run(Window& window){
 	gameParams->audio = audio;
 	game::Game game(gameParams);
 	game.startSailing(); // B changes to the airplane
+	game.clock.setHours(REngine::START_HOUR);
 
 	bool showConfig = true;
 	float lastTime = 0.0f, smoothTime = 0.0f;

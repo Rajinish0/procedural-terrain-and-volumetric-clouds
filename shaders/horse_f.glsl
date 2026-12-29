@@ -128,6 +128,6 @@ void main(){
     }
     if (layer == CLOTHES || layer >= SKIN) col += wetShine(N, V) * 0.15;
 
-    if (haze) col = mix(reflectedFog(col, world, camPos), hazeColor(-V), hazeAmount(length(camPos - world), 900.0));
+    if (haze) col = applyHaze(reflectedFog(col, world, camPos), camPos, world, 900.0);
     fragcol = vec4(col, 1.0);
 }

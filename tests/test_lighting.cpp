@@ -65,6 +65,14 @@ TEST(LightingTest, NeverJumps) {
     }
 }
 
+TEST(LightingTest, TheSunsetIsRedderThanTheSunrise) {
+    for (float h : {0.0f, 0.4f, 0.8f}) {
+        const Lighting morning = Lighting::at(phaseAt(6.0f + h)), evening = Lighting::at(phaseAt(18.0f - h));
+        EXPECT_GT(evening.sunDisc.r / evening.sunDisc.g, 1.15f * morning.sunDisc.r / morning.sunDisc.g) << h;
+        EXPECT_GT(evening.skyHorizon.r / evening.skyHorizon.g, 1.05f * morning.skyHorizon.r / morning.skyHorizon.g) << h;
+    }
+}
+
 TEST(LightingTest, NightIsDarkButNotBlack) {
     Lighting noon = Lighting::at(phaseAt(12.0f)), midnight = Lighting::at(phaseAt(0.0f));
     EXPECT_LT(brightness(midnight.sunColor), brightness(noon.sunColor) * 0.3f);

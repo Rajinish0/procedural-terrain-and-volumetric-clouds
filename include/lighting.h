@@ -97,6 +97,12 @@ struct Lighting{
     // 0 summer .. 1 everything is white. Then there is snowfall instead of rain, see Weather
     float winter = 0.0f, snowfall = 0.0f;
 
+    // The haze in the shade of a mountain does not glow, see MountainShade. While the light changes
+    // between the sun and the moon there is no shade
+    float shadeAmount = 0.0f, sunAtCamera = 1.0f;
+    static constexpr float SHADE_CHANGE = -0.13f; // height of the sun
+    glm::vec3 shadeDirection() const { return sunPosition.y > SHADE_CHANGE ? sunPosition : direction; }
+
     // fog that lies on the water, 0 = none. fogBottom is the height of the water
     float fog = 0.0f, fogBottom = 0.0f;
 
@@ -114,15 +120,16 @@ struct Lighting{
         struct Key{
             float elevation; // of the sun, in degrees
             glm::vec3 sun, ambient, zenith, horizon, glow, twilight;
+            glm::vec3 evening; // the sunset is redder than the sunrise: more dust in the air
         };
         const glm::vec3 none(0.0005f);
         static const Key keys[] = {
-            { 28.0f, {3.60f, 2.85f, 2.05f}, {0.270f, 0.390f, 0.600f}, {0.0600f, 0.1700f, 0.430f}, {0.500f, 0.630f, 0.780f}, {1.00f, 0.62f, 0.32f}, none},
-            { 12.0f, {3.50f, 2.30f, 1.20f}, {0.250f, 0.320f, 0.470f}, {0.0550f, 0.1400f, 0.360f}, {0.520f, 0.540f, 0.610f}, {1.25f, 0.65f, 0.27f}, {0.10f, 0.045f, 0.012f}},
-            {  4.0f, {3.00f, 1.25f, 0.38f}, {0.180f, 0.200f, 0.310f}, {0.0420f, 0.0880f, 0.235f}, {0.400f, 0.330f, 0.370f}, {1.60f, 0.62f, 0.18f}, {0.55f, 0.200f, 0.040f}},
-            { -1.0f, {2.00f, 0.50f, 0.10f}, {0.110f, 0.130f, 0.225f}, {0.0240f, 0.0520f, 0.150f}, {0.200f, 0.175f, 0.245f}, {1.10f, 0.36f, 0.09f}, {0.62f, 0.190f, 0.040f}},
-            { -7.0f, {0.60f, 0.10f, 0.02f}, {0.060f, 0.085f, 0.165f}, {0.0085f, 0.0200f, 0.062f}, {0.060f, 0.078f, 0.150f}, {0.10f, 0.04f, 0.02f}, {0.09f, 0.032f, 0.018f}},
-            {-14.0f, {0.60f, 0.10f, 0.02f}, {0.045f, 0.073f, 0.145f}, {0.0045f, 0.0105f, 0.034f}, {0.030f, 0.054f, 0.115f}, none, none}
+            { 28.0f, {3.60f, 2.85f, 2.05f}, {0.270f, 0.390f, 0.600f}, {0.0600f, 0.1700f, 0.430f}, {0.500f, 0.630f, 0.780f}, {1.00f, 0.62f, 0.32f}, none, {1.00f, 1.00f, 1.00f}},
+            { 12.0f, {3.50f, 2.30f, 1.20f}, {0.250f, 0.320f, 0.470f}, {0.0550f, 0.1400f, 0.360f}, {0.520f, 0.540f, 0.610f}, {1.25f, 0.65f, 0.27f}, {0.10f, 0.045f, 0.012f}, {1.04f, 0.88f, 0.68f}},
+            {  4.0f, {3.00f, 1.25f, 0.38f}, {0.180f, 0.200f, 0.310f}, {0.0420f, 0.0880f, 0.235f}, {0.400f, 0.330f, 0.370f}, {1.60f, 0.62f, 0.18f}, {0.55f, 0.200f, 0.040f}, {1.14f, 0.73f, 0.48f}},
+            { -1.0f, {2.00f, 0.50f, 0.10f}, {0.110f, 0.130f, 0.225f}, {0.0240f, 0.0520f, 0.150f}, {0.200f, 0.175f, 0.245f}, {1.10f, 0.36f, 0.09f}, {0.62f, 0.190f, 0.040f}, {1.22f, 0.68f, 0.45f}},
+            { -7.0f, {0.60f, 0.10f, 0.02f}, {0.060f, 0.085f, 0.165f}, {0.0085f, 0.0200f, 0.062f}, {0.060f, 0.078f, 0.150f}, {0.10f, 0.04f, 0.02f}, {0.09f, 0.032f, 0.018f}, {1.35f, 0.80f, 0.70f}},
+            {-14.0f, {0.60f, 0.10f, 0.02f}, {0.045f, 0.073f, 0.145f}, {0.0045f, 0.0105f, 0.034f}, {0.030f, 0.054f, 0.115f}, none, none, {1.00f, 1.00f, 1.00f}}
         };
         constexpr int COUNT = sizeof(keys) / sizeof(keys[0]);
 
@@ -154,6 +161,14 @@ struct Lighting{
         l.sunGlow    = mix(a.glow, b.glow);
         l.twilight   = mix(a.twilight, b.twilight);
         l.night      = glm::smoothstep(3.0f, -10.0f, e);
+        if (std::cos(phase) < 0.0f){ // after noon. At noon and at midnight it makes no difference
+            const glm::vec3 red = mix(a.evening, b.evening), alittle = glm::pow(red, glm::vec3(0.45f));
+            l.sunDisc    *= red;
+            l.sunGlow    *= red;
+            l.twilight   *= red * 1.08f;
+            l.skyHorizon *= alittle;
+            l.skyAmbient *= glm::pow(red, glm::vec3(0.2f));
+        }
 
         const float moon = glm::smoothstep(1.0f, 14.0f, -e);
         l.moonGlow = glm::vec3(0.085f, 0.120f, 0.190f) * moon;
@@ -227,6 +242,8 @@ struct Lighting{
         shader.setVec3("sunDisc", sunDisc);
         shader.setVec3("sunPosition", sunPosition);
         shader.setFloat("night", night);
+        shader.setFloat("shadeAmount", shadeAmount);
+        shader.setFloat("sunAtCamera", sunAtCamera);
         shader.setFloat("time", time);
         shader.setVec3("beamPos", beamPos);
         shader.setVec3("beamDir", beamDir);

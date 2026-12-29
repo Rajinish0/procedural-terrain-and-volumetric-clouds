@@ -192,11 +192,6 @@ void main(){
         col += sunColor * sun * 0.9 * smoothstep(0.985, 1.0, dot(normalize(r - 0.5), V)) * smoothstep(0.03, 0.01, pixel);
     }
 
-    if (haze){
-        col = reflectedFog(col, fragpos, camPos);
-        vec3 toFrag = fragpos - camPos;
-        float dist = length(toFrag);
-        col = mix(col, hazeColor(toFrag / dist), hazeAmount(dist, 900.0));
-    }
+    if (haze) col = applyHaze(reflectedFog(col, fragpos, camPos), camPos, fragpos, 900.0);
     fragcol = vec4(col, 1.0);
 }

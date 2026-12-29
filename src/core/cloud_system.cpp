@@ -1,4 +1,5 @@
 #include "cloud_system.h"
+#include "villages.h"
 
 CloudSystem::CloudSystem(Camera& camera,
     ComputeShader& computeShader,
@@ -13,7 +14,8 @@ CloudSystem::CloudSystem(Camera& camera,
     )
     :camera(camera), computeShader(computeShader), cloudHeight(cloudHeight),
     densityThreshold(densityThreshold), scale(scale), weatherScale(weatherScale),
-    higherScale(higherScale), sigma(sigma), hg(hg), boundingRectDims(boundingRectDims)
+    higherScale(higherScale), sigma(sigma), hg(hg), boundingRectDims(boundingRectDims),
+    mountainShade([](glm::vec2 p){ return Village::height(p, 4); })
     {
     generateNoise();
 
@@ -28,6 +30,7 @@ CloudSystem::CloudSystem(Camera& camera,
         s->setInt("detailTexture", 5);
         s->setInt("cloudTexture", 6);
         s->setInt("cloudDistTexture", 7);
+        s->setInt("mountainShade", 13);
     }
     setLighting(Lighting{});
     compositeShader.setInt("planeShadow", 8);
@@ -64,6 +67,7 @@ void CloudSystem::setSharedUniforms(ComputeShader& shader){
     shader.setFloat("higherScale", higherScale);
     shader.setFloat("SIGMA", sigma);
     shader.setFloat("HG", hg);
+    shader.setVec2("shadeOrigin", mountainShade.getOrigin());
 }
 
 void CloudSystem::setBolt(const std::vector<Weather::Segment>& bolt){
@@ -83,6 +87,13 @@ void CloudSystem::setLighting(const Lighting& lighting){
         s->use();
         lighting.apply(*s);
     }
+}
+
+void CloudSystem::addMountainShade(Lighting& lighting){
+    const glm::vec3 eye = camera.position;
+    mountainShade.update({eye.x, eye.z}, lighting.shadeDirection());
+    lighting.shadeAmount = glm::smoothstep(0.0f, 0.06f, std::abs(lighting.sunPosition.y - Lighting::SHADE_CHANGE));
+    lighting.sunAtCamera = glm::mix(1.0f, mountainShade.lightAt(eye), lighting.shadeAmount);
 }
 
 void CloudSystem::setVehicleShadow(const VehicleShadow& shadow){
@@ -112,6 +123,8 @@ void CloudSystem::update(const FrameBuffer& scene){
     bind(10, GL_TEXTURE_2D, planeShadowDepthT);
     bind(11, GL_TEXTURE_2D, crowdShadow ? crowdShadow->getTexture() : 0);
     bind(12, GL_TEXTURE_2D, crowdShadow ? crowdShadow->getDepth() : 0);
+    glActiveTexture(GL_TEXTURE13);
+    bind(13, GL_TEXTURE_2D, mountainShade.getTexture());
 
     auto dispatch = [](glm::ivec2 size){
         glDispatchCompute((size.x + 15) / 16, (size.y + 15) / 16, 1);

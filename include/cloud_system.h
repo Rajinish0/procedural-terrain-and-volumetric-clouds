@@ -11,6 +11,7 @@
 #include "engine_consts.h"
 #include "framebuffer.h"
 #include "lighting.h"
+#include "mountain_shade.h"
 #include "plane.h"
 #include "vehicle_shadow.h"
 #include "weather.h"
@@ -40,6 +41,8 @@ public:
     void draw(Shader& shader);
 
     void setLighting(const Lighting& lighting);
+    // finds out where the mountains keep the sun out of the haze, call it before setLighting
+    void addMountainShade(Lighting& lighting);
 
     // start is how far behind the middle of the vehicle its shadow begins
     void setVehicleShadow(const VehicleShadow& shadow);
@@ -71,6 +74,7 @@ private:
            detailTextureId,
            shapeTextureId;
     Plane plane;
+    MountainShade mountainShade;
     const VehicleShadow* crowdShadow = nullptr;
     GLuint planeShadowT = 0, planeShadowDepthT = 0;
     glm::mat4 planeShadowMat = glm::mat4(1.0f);
