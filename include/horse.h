@@ -36,6 +36,10 @@ public:
     // for the next update. gas: 1 faster .. -1 slower and then backwards, wheel: 1 right .. -1 left
     void steer(float gas, float wheel) { this->gas = gas; this->wheel = wheel; }
     void readKeys(GLFWwindow* window);
+    // it goes there by itself, not faster than that, and doesn't stop
+    void goTo(glm::vec2 p, float speed);
+    // it goes there by itself and stops that far away. True when it has arrived
+    bool comeTo(glm::vec2 p, float closest);
 
     void update(float dt);
 
@@ -44,6 +48,10 @@ public:
 
     // the shader has to be in use, with its matrices set
     void draw(Shader& shader);
+    // the others look the same, only with other colors
+    void shareModel(const Horse& other) { if (other.model) model = other.model; }
+    // rgb: the color, a: how much of it. The one of the coat is the brightness of its lighter parts
+    struct Colors{ glm::vec4 coat = glm::vec4(0.0f), mane = glm::vec4(0.0f), poncho = glm::vec4(0.0f); } colors;
 
     glm::vec3 getPos() const { return body.position; }
     glm::vec3 getDirection() const { return {std::sin(body.heading), 0.0f, -std::cos(body.heading)}; }
@@ -51,22 +59,25 @@ public:
     float getWading() const { return wading; } // how deep it stands in the water
     glm::vec3 getGroundNormal() const;
     HorsePose& getPose() { return pose; }
+    const HorsePose& getPose() const { return pose; }
     const HorsePose::Body& getBody() const { return body; }
 
     std::vector<Boat::Obstacle> obstacles;
     bool covered = false; // in a tunnel: the camera can be below the ground
-    bool ridden = false;
+    bool ridden = false, alert = false; // is the rider in the saddle? Or does he want something else from it?
+    float petted = 0.0f; // see HorsePose::Body
     float waveStrength = 0.0f, waveTime = 0.0f; // of the water in front of its mouth
 
 private:
     void step(float dt);
     void collide();
-    float avoid() const; // steers around what is in the way
+    // steers around what is in the way, but not around what stands at the goal
+    float avoid(glm::vec2 goal = glm::vec2(1e6f)) const;
     glm::vec2 slopeAt(glm::vec2 p) const;
 
     std::string directory;
-    HorseModel::Data data;
-    std::unique_ptr<HorseModel> model;
+    std::shared_ptr<const HorseModel::Data> data;
+    std::shared_ptr<HorseModel> model;
     HorsePose pose;
     HorsePose::Body body;
     float waterHeight;

@@ -33,6 +33,8 @@ CloudSystem::CloudSystem(Camera& camera,
     compositeShader.setInt("planeShadow", 8);
     compositeShader.setInt("fogTexture", 9);
     compositeShader.setInt("planeShadowDepth", 10);
+    compositeShader.setInt("crowdShadow", 11);
+    compositeShader.setInt("crowdShadowDepth", 12);
     }
 
 // the clouds are marched at half resolution and upscaled in the composite pass
@@ -108,6 +110,8 @@ void CloudSystem::update(const FrameBuffer& scene){
     bind(8, GL_TEXTURE_2D, planeShadowT);
     bind(9, GL_TEXTURE_2D, fogT);
     bind(10, GL_TEXTURE_2D, planeShadowDepthT);
+    bind(11, GL_TEXTURE_2D, crowdShadow ? crowdShadow->getTexture() : 0);
+    bind(12, GL_TEXTURE_2D, crowdShadow ? crowdShadow->getDepth() : 0);
 
     auto dispatch = [](glm::ivec2 size){
         glDispatchCompute((size.x + 15) / 16, (size.y + 15) / 16, 1);
@@ -123,6 +127,8 @@ void CloudSystem::update(const FrameBuffer& scene){
     setSharedUniforms(compositeShader);
     compositeShader.setMatrix("planeShadowMat", planeShadowMat);
     compositeShader.setFloat("planeShadowSize", planeShadowSize);
+    compositeShader.setFloat("crowdShadowSize", crowdShadow ? crowdShadow->getSize() : 0.0f);
+    if (crowdShadow) compositeShader.setMatrix("crowdShadowMat", crowdShadow->getMatrix());
     glBindImageTexture(0, compT, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
     dispatch(size);
 }

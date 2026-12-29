@@ -21,7 +21,7 @@ public:
     void lookAround(float yaw, float pitch);
 
     // jumps behind the player the next time
-    void reset() { placed = false; }
+    void reset() { placed = dragging = false; }
 
     // looks from there to the target
     static void lookFrom(Camera& camera, glm::vec3 target, glm::vec3 offset);

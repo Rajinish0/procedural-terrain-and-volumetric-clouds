@@ -4,12 +4,14 @@
 #include <glad/glad.h>
 #include <glm/glm.hpp>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 #include "shader.h"
 
 /*
-The horse with its saddle and its rider, a mesh that bends with the bones of HorsePose.
+The horse with its saddle and its rider, a mesh that bends with the bones of HorsePose. The gaucho on
+foot is drawn with it too, see GauchoPose.
 See models/horse/Read-Me.txt for where it comes from.
 */
 class HorseModel{
@@ -25,26 +27,34 @@ public:
         glm::vec3 position, normal;
         glm::vec2 uv;
         glm::u8vec4 bones, weights;
-        float layer; // coat, hair, saddle and clothes, eyes, metal. See horse_f.glsl
+        float layer; // coat, hair, saddle and clothes, eyes, metal, and four of the people. See horse_f.glsl
     };
     struct Data{
         std::vector<Bone> bones;
         std::vector<Vertex> vertices;
         std::vector<uint16_t> indices;
-        int horse = 0; // that many indices belong to the horse, the others to the rider
+        int horse = 0; // that many indices belong to the first part: the horse, the others to the rider
     };
 
     // no OpenGL needed. Empty when there is no such file
     static Data load(const std::string& path);
 
-    HorseModel(const std::string& directory, const Data& data);
+    // Several horses share what they have read. No OpenGL needed
+    static std::shared_ptr<const Data> share(const std::string& path);
+
+    // one picture for every layer, a mesh with only one of them uses it for all layers
+    HorseModel(const std::string& directory, const Data& data,
+               const std::vector<std::string>& pictures = {"coat.jpg", "hair.jpg", "rider.jpg"},
+               const std::vector<std::string>& bumps = {"coat_normal.jpg"});
     ~HorseModel();
     HorseModel(const HorseModel&) = delete;
     HorseModel& operator=(const HorseModel&) = delete;
 
     // the shader has to be in use, with its matrices set. bones: see HorsePose::getMatrices,
     // hair: how far the tips of the mane and the tail are away from where they hang, in the model
-    void draw(Shader& shader, const glm::mat4& model, const std::vector<glm::mat4>& bones, glm::vec3 hair, bool rider) const;
+    // FIRST: without the rider. The people have a simpler model for further away as their SECOND part
+    enum Part {ALL, FIRST, SECOND};
+    void draw(Shader& shader, const glm::mat4& model, const std::vector<glm::mat4>& bones, glm::vec3 hair, Part part) const;
 
 private:
     GLuint VAO = 0, buffers[2] = {}, colors = 0, normals = 0;

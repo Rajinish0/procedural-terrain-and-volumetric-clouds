@@ -27,6 +27,8 @@ public:
         float slope = 0.0f, tilt = 0.0f;      // of the ground in radians: up in front, down on the right side
         float water = -1e6f, calm = -1e6f;    // height of the water in front of it, with and without waves
         bool rider = true;
+        bool alert = true;                    // somebody rides it or calls it, so it doesn't graze
+        float petted = 0.0f;                  // somebody strokes its neck: -1 on its left side, 1 on the right
     };
     struct Step{ glm::vec3 position; float strength, ago; }; // a hoof that touched the ground, some seconds ago
     using Ground = std::function<float(glm::vec2)>;
@@ -57,6 +59,18 @@ public:
     // the ground below a hoof, and is it in the air?
     glm::vec3 getHoof(int leg) const { return feet[leg].at; }
     bool isLifted(int leg) const { return feet[leg].swinging; }
+    // the rider pats its neck. False while he has no hand free
+    bool pat();
+    static constexpr float PATS = 2.3f; // seconds
+    // the rider raises his hand to greet somebody
+    void wave() { if (waving > WAVE) waving = 0.0f; }
+    bool isWaving() const { return waving < WAVE; }
+    static constexpr float WAVE = 2.2f;
+    // for the next update: he looks that far to the right, in radians
+    void look(float side) { wantedLook = glm::clamp(side, -1.1f, 1.1f); }
+
+    // where a point of the skin is now, in the world. rest: where it is in the model
+    glm::vec3 getSkin(const Body& body, const std::string& bone, glm::vec3 rest) const;
     // where that joint is now, in the world
     glm::vec3 getJoint(const Body& body, const std::string& name) const;
 
@@ -102,6 +116,9 @@ private:
     float bottom = -1e6f;    // height of the ground there
     bool drinks = false, reaches = false, swallowed = false;
     float bend = 0.0f;       // to the side, in curves
+    float enjoys = 0.0f, friendly = 0.0f; // 0..1 while it is petted, and the side where that is
+    float patting = 100.0f, waving = 100.0f; // seconds since that began
+    float wantedLook = 0.0f, looking = 0.0f;
     float braking = 0.0f, lastSpeed = 0.0f;
     float pitch = 0.0f, bob = 0.0f;
     glm::vec3 hair = glm::vec3(0.0f), hairVelocity = glm::vec3(0.0f);

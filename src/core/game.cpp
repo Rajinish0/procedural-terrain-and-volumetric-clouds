@@ -44,6 +44,17 @@ namespace game {
 			pressed = glfwGetKey(window, GLFW_KEY_F) == GLFW_PRESS;
 			if (pressed && !winterKeyDown) weather.toggleWinter();
 			winterKeyDown = pressed;
+			DynamicSystem& world = params->terrainSystem;
+			pressed = glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS;
+			if (pressed && !climbKeyDown && switching == NOT) world.climb();
+			climbKeyDown = pressed;
+			pressed = glfwGetKey(window, GLFW_KEY_H) == GLFW_PRESS;
+			if (pressed && !whistleKeyDown && world.whistle() && params->audio) params->audio->playOnce("audio/call.wav", 0.55f, 1.0f, 0.38f);
+			whistleKeyDown = pressed;
+			pressed = glfwGetKey(window, GLFW_KEY_P) == GLFW_PRESS;
+			if (pressed && !petKeyDown && switching == NOT) world.pet();
+			petKeyDown = pressed;
+			if (glfwGetKey(window, GLFW_KEY_G) == GLFW_PRESS) world.greet();
 		}
 		clock.update(dt);
 		updateStart(dt);
@@ -144,6 +155,17 @@ namespace game {
 		}
 		DynamicSystem::HoofSound hoof;
 		while (world.hear(hoof)){
+			if (hoof.boot){
+				static const char* grounds[] = {"step_soft", "step_hard", "hoof_water", "step_snow"};
+				static const int kinds[] = {7, 6, 6, 6};
+				static int before = 0;
+				const int n = kinds[hoof.ground];
+				before = (before + 1 + std::rand() % (n - 1)) % n;
+				const bool water = hoof.ground == DynamicSystem::HoofSound::WATER;
+				play(("audio/" + std::string(grounds[hoof.ground]) + std::to_string(before + 1) + ".wav").c_str(), hoof.position,
+					 (water ? 0.22f : 0.30f) + 0.28f * hoof.volume, (water ? 1.18f : 0.94f) + 0.12f * (float)std::rand() / RAND_MAX, 9.0f);
+				continue;
+			}
 			// many recordings for every ground, never the same one twice in a row
 			static const char* names[] = {"soft", "hard", "water"};
 			static const int counts[] = {8, 8, 6};
@@ -322,6 +344,7 @@ namespace game {
 		fbo.resize(scene.x, scene.y);
 		params->terrainSystem.draw(fbo);
 		params->cloudSystem.setVehicleShadow(params->terrainSystem.getShadow());
+		params->cloudSystem.setCrowdShadow(params->terrainSystem.getCrowdShadow());
 		params->cloudSystem.update(fbo);
 
 		// the scene can have fewer pixels than the window

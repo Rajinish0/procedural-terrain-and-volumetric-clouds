@@ -10,6 +10,9 @@
 #include "deliveries.h"
 #include "endless_terrain.h"
 #include "framebuffer.h"
+#include "gaucho.h"
+#include "people.h"
+#include "riders.h"
 #include "grass.h"
 #include "ground.h"
 #include "horse.h"
@@ -51,13 +54,25 @@ public:
     bool isFlying() const { return vehicle == AIRPLANE; }
     bool isSailing() const { return vehicle == BOAT; }
     bool isRiding() const { return vehicle == HORSE; }
-    glm::vec3 getPlayerPos() const { return isRiding() ? horse.getPos() : isSailing() ? boat.getPos() : airplane.getPos(); }
-    glm::vec3 getPlayerDirection() const { return isRiding() ? horse.getDirection() : isSailing() ? boat.getDirection() : airplane.getDirection(); }
+    bool isOnFoot() const { return isRiding() && gaucho.isOnFoot(); } // he got off the horse
+    glm::vec3 getPlayerPos() const { return isOnFoot() ? gaucho.getPos() : isRiding() ? horse.getPos() : isSailing() ? boat.getPos() : airplane.getPos(); }
+    glm::vec3 getPlayerDirection() const { return isOnFoot() ? gaucho.getDirection() : isRiding() ? horse.getDirection() : isSailing() ? boat.getDirection() : airplane.getDirection(); }
 
-    struct HoofSound{ enum Ground {SOFT, HARD, WATER} ground; float volume; glm::vec3 position; float ago; }; // seconds
+    // off the horse, it stops first, and on again when it is close
+    void climb();
+    // he strokes the neck of the horse, or pats it from the saddle
+    void pet();
+    // he raises his hand, and who sees it does the same
+    void greet();
+    // the horse comes to him. False when he can't whistle now
+    bool whistle();
+
+    // of the hooves, and of the boots of the gaucho
+    struct HoofSound{ enum Ground {SOFT, HARD, WATER, SNOW} ground; float volume; glm::vec3 position; float ago; bool boot; }; // seconds
     bool hear(HoofSound& sound);
 
     const VehicleShadow& getShadow() const { return shadow; }
+    const VehicleShadow* getCrowdShadow() const { return crowded ? &crowdShadow : nullptr; }
 
     // for the keyboard and the mouse
     void attach(GLFWwindow* window) { this->window = window; }
@@ -71,8 +86,11 @@ public:
     Birds birds;
     Boat boat;
     Horse horse;
+    Gaucho gaucho;
     Traffic traffic;
     Railway railway;
+    People people;
+    Riders riders;
     SeaLife seaLife;
     std::vector<glm::mat4> crates; // packages of the boat, see Deliveries::place
     bool waiting = false;          // nobody has started yet, the airplane stays where it is
@@ -107,11 +125,18 @@ private:
     GLuint noiseTexture;
     Ground ground;
     WaterSurface water;
-    VehicleShadow shadow;
+    VehicleShadow shadow, crowdShadow{1024}; // of the player, and of the others around him
+    bool crowded = false;
+    float greeting = 100.0f; // seconds since then
+    glm::vec3 lastPlayer = glm::vec3(0.0f);
     Rain rain;
 
     Vehicle vehicle = AIRPLANE;
     std::vector<HoofSound> hoofSounds;
+    std::vector<Boat::Obstacle> houses; // around the gaucho
+    bool wantsOff = false;              // he gets off as soon as the horse stands
+    bool called = false;                // it is on the way to him
+    float callTime = 0.0f, stuckTime = 0.0f, nearest = 0.0f;
     float waveStrength = 1.0f;
     float waveTime = 0.0f; // see Lighting::time
     float storm = 0.0f, winter = 0.0f, sunHeight = 1.0f;
@@ -128,6 +153,16 @@ private:
 
     void steerBoat();
     void moveHorse(float dt);
+    void moveGaucho(float dt);
+    void movePeople(float dt);
+    People::World worldOfPeople();
+    Riders::World worldOfRiders();
+    void bringHorse(float dt);
+    void placeHorseNear(glm::vec2 to);
+    // what is in the way on land
+    // on foot one can walk on the piers, for the others they are in the way
+    void findObstacles(glm::vec3 position, float around, std::vector<Boat::Obstacle>& obstacles, bool onFoot = false) const;
+    void stepOn(glm::vec3 position, glm::vec2 velocity, float strength, float ago, bool boot, glm::vec3 normal);
     bool findPasture(glm::vec2 from, glm::vec2& p, float& heading) const; // a place for the horse
     void moveAirplane(float dt);
     void updateWake(float dt);
@@ -146,7 +181,9 @@ private:
     void drawRocks(bool reflected);
     void drawGrass();
     void drawBoat(bool reflected);
-    void drawHorse(bool reflected);
+    void drawHorse(bool reflected); // and the gaucho
+    void drawPeople(bool reflected);
+    void drawCrowdShadow();
     void drawCrates(bool reflected);
     void drawTraffic(bool reflected);
     void drawRailway(bool reflected);

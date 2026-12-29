@@ -46,6 +46,14 @@ struct Village{
     static constexpr float BEAM_REACH = 600.0f; // from further away you don't see it
     static bool mayTurn(glm::ivec2 cell); // one of 3 x 3 cells
 
+    // where people go: in front of the doors and at the piers
+    struct Place{
+        enum Kind {DOOR, CHURCH, PIER} kind;
+        glm::vec2 position, out;  // out: away from the house, or over the water
+        glm::vec2 inside;         // behind the door, or the end of the pier
+    };
+    std::vector<Place> places;
+
     // what the houses do to the ground around them: light at night, darkness next to walls, paths
     std::vector<glm::u8vec4> ground;
 
@@ -65,6 +73,8 @@ struct Village{
     // distance to the closest building. 1e9f where none is around, negative inside of one
     float toHouse(glm::vec2 p) const;
     bool isPath(glm::vec2 p) const;
+    // the planks of a pier, -1000 beside them. On the land it begins with a ramp
+    float pierAt(glm::vec2 p, float ground) const;
 };
 
 class Villages{
@@ -102,7 +112,10 @@ public:
     bool findDock(glm::vec2 from, glm::vec2& position, float& heading) const;
 
     // the piers and boats around that point
-    void findObstacles(glm::vec2 p, std::vector<Boat::Obstacle>& obstacles) const;
+    void findObstacles(glm::vec2 p, std::vector<Boat::Obstacle>& obstacles, bool piers = true) const;
+
+    // height of the planks at that place, -1000 where there is no pier
+    float pierAt(glm::vec2 p, float ground) const;
 
     // the same for somebody on the land: the walls of the houses
     void findHouses(glm::vec2 p, std::vector<Boat::Obstacle>& obstacles) const;

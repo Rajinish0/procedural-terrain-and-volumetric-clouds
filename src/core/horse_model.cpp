@@ -4,6 +4,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <map>
 
 HorseModel::Data HorseModel::load(const std::string& path){
     Data data;
@@ -38,6 +39,13 @@ HorseModel::Data HorseModel::load(const std::string& path){
     return data;
 }
 
+std::shared_ptr<const HorseModel::Data> HorseModel::share(const std::string& path){
+    static std::map<std::string, std::weak_ptr<const Data>> known;
+    std::shared_ptr<const Data> data = known[path].lock();
+    if (!data) known[path] = data = std::make_shared<const Data>(load(path));
+    return data;
+}
+
 // all of them have the same size
 static GLuint loadLayers(const std::string& directory, const std::vector<std::string>& files, GLenum format){
     GLuint texture;
@@ -68,7 +76,8 @@ static GLuint loadLayers(const std::string& directory, const std::vector<std::st
     return texture;
 }
 
-HorseModel::HorseModel(const std::string& directory, const Data& data) :horse(data.horse), all((int)data.indices.size()){
+HorseModel::HorseModel(const std::string& directory, const Data& data, const std::vector<std::string>& pictures, const std::vector<std::string>& bumps)
+    :horse(data.horse), all((int)data.indices.size()){
     glGenVertexArrays(1, &VAO);
     glGenBuffers(2, buffers);
     glBindVertexArray(VAO);
@@ -90,8 +99,8 @@ HorseModel::HorseModel(const std::string& directory, const Data& data) :horse(da
     glVertexAttribPointer(5, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex), (void*)offsetof(Vertex, weights));
     glBindVertexArray(0);
 
-    colors  = loadLayers(directory, {"coat.jpg", "hair.jpg", "rider.jpg"}, GL_COMPRESSED_SRGB);
-    normals = loadLayers(directory, {"coat_normal.jpg"}, GL_COMPRESSED_RGB);
+    colors  = loadLayers(directory, pictures, GL_COMPRESSED_SRGB);
+    normals = loadLayers(directory, bumps, GL_COMPRESSED_RGB);
 }
 
 HorseModel::~HorseModel(){
@@ -101,7 +110,7 @@ HorseModel::~HorseModel(){
     glDeleteTextures(1, &normals);
 }
 
-void HorseModel::draw(Shader& shader, const glm::mat4& model, const std::vector<glm::mat4>& bones, glm::vec3 hair, bool rider) const{
+void HorseModel::draw(Shader& shader, const glm::mat4& model, const std::vector<glm::mat4>& bones, glm::vec3 hair, Part part) const{
     if (!all || bones.empty()) return;
     shader.setMatrix("model", model);
     glUniformMatrix4fv(shader.getLoc("bones"), (GLsizei)std::min(bones.size(), (size_t)MAX_BONES), GL_FALSE, &bones[0][0][0]);
@@ -113,7 +122,8 @@ void HorseModel::draw(Shader& shader, const glm::mat4& model, const std::vector<
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D_ARRAY, colors);
     glBindVertexArray(VAO);
-    glDrawElements(GL_TRIANGLES, rider ? all : horse, GL_UNSIGNED_SHORT, nullptr);
+    const int from = part == SECOND ? horse : 0, to = part == FIRST ? horse : all;
+    glDrawElements(GL_TRIANGLES, to - from, GL_UNSIGNED_SHORT, (void*)(from * sizeof(uint16_t)));
     glBindVertexArray(0);
     glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
 }

@@ -7,3 +7,5 @@ main.exe
 .vscode
 
 *.swp
+
+vcpkg_installed/

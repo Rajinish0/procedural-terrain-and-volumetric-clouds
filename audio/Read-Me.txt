@@ -16,3 +16,9 @@ chuff      : https://freesound.org/people/birdOfTheNorth/sounds/623817/, lower, 
 steam      : https://opengameart.org/content/steam-release-sounds, slower
 whistle    : by Bidone, https://freesound.org/people/Bidone/sounds/71778/, with an echo
 train      : by sv650nut, https://freesound.org/people/sv650nut/sounds/404155/, a loop, only the low tones of the wheels
+
+The gaucho on foot, public domain (CC0), with less of the high tones:
+step_soft  : by BenDrain, https://freesound.org/people/BenDrain/sounds/487866/ (Footsteps_Dirt_Single)
+step_hard  : by BenDrain, https://freesound.org/people/BenDrain/sounds/488073/ (Footsteps_Gravel_Single and Footsteps_Pavement_Single)
+step_snow  : by SamuelGremaud, https://freesound.org/people/SamuelGremaud/sounds/411834/
+call       : the whistle, by randbsoundbites, https://freesound.org/people/randbsoundbites/sounds/844285/, with an echo

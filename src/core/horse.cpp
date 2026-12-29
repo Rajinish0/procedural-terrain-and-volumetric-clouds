@@ -6,7 +6,7 @@
 #include <cmath>
 
 Horse::Horse(const std::string& directory, float waterHeight, std::function<float(glm::vec2)> ground)
-    :directory(directory), data(HorseModel::load(directory + "/horse.mesh")), pose(data.bones), waterHeight(waterHeight), ground(ground) {}
+    :directory(directory), data(HorseModel::share(directory + "/horse.mesh")), pose(data->bones), waterHeight(waterHeight), ground(ground) {}
 
 glm::vec2 Horse::slopeAt(glm::vec2 p) const{
     const float r = 0.9f;
@@ -23,6 +23,8 @@ void Horse::place(glm::vec2 p, float degrees){
     body.heading = glm::radians(degrees);
     body.position = {p.x, ground(p), p.y};
     body.rider = ridden;
+    body.alert = ridden || alert;
+    body.petted = petted;
     gas = wheel = wading = 0.0f;
     placed = true;
     pose.place(body, ground);
@@ -40,12 +42,41 @@ void Horse::update(float dt){
     // small equal steps, so it doesn't ride differently when the frame rate changes
     dt = std::min(dt, 0.25f);
     body.rider = ridden;
+    body.alert = ridden || alert;
+    body.petted = petted;
     const int steps = (int)std::ceil(dt * 60.0f - 1e-3f);
     for (int i = 0; i < steps; ++i) step(dt / steps);
     gas = wheel = 0.0f;
 }
 
-float Horse::avoid() const{
+bool Horse::comeTo(glm::vec2 p, float closest){
+    const glm::vec2 way = p - glm::vec2(body.position.x, body.position.z);
+    const float distance = glm::length(way) - closest;
+    if (distance < 0.3f){
+        steer(body.speed > 0.0f ? -0.6f : 0.0f, 0.0f);
+        return body.speed < 0.3f;
+    }
+    const float off = std::remainder(std::atan2(way.x, -way.y) - body.heading, glm::two_pi<float>());
+    // a gallop when it is far away, and it brakes in time
+    float wanted = glm::clamp(0.9f + 0.55f * distance, 1.0f, 10.5f);
+    wanted *= glm::mix(1.0f, 0.12f, glm::smoothstep(0.5f, 1.8f, std::fabs(off)));
+    const float dodge = distance > 2.0f ? avoid(p) : 0.0f;
+    float turn = glm::clamp(off * 1.8f + 1.6f * dodge, -1.0f, 1.0f);
+    if (std::fabs(turn) < 0.11f) turn = 0.0f;
+    steer(glm::clamp((wanted - body.speed) * 1.5f, -0.8f, 1.0f), turn);
+    return false;
+}
+
+void Horse::goTo(glm::vec2 p, float speed){
+    const glm::vec2 way = p - glm::vec2(body.position.x, body.position.z);
+    const float off = std::remainder(std::atan2(way.x, -way.y) - body.heading, glm::two_pi<float>());
+    speed *= glm::mix(1.0f, 0.15f, glm::smoothstep(0.6f, 1.8f, std::fabs(off)));
+    float turn = glm::clamp(off * 1.6f + 1.6f * avoid(p), -1.0f, 1.0f);
+    if (std::fabs(turn) < 0.11f) turn = 0.0f;
+    steer(glm::clamp((speed - body.speed) * 1.5f, -0.6f, 0.8f), turn);
+}
+
+float Horse::avoid(glm::vec2 goal) const{
     if (body.speed < 1.0f) return 0.0f;
     const glm::vec2 ahead(std::sin(body.heading), -std::cos(body.heading)), right(-ahead.y, ahead.x);
     const float far = 2.0f + body.speed * 1.1f;
@@ -53,7 +84,7 @@ float Horse::avoid() const{
     for (const Boat::Obstacle& o : obstacles){
         const glm::vec2 way = 0.5f * (o.a + o.b) - glm::vec2(body.position.x, body.position.z);
         const float along = glm::dot(way, ahead), across = glm::dot(way, right), room = o.radius + 0.9f;
-        if (along < 0.5f || along > far || std::fabs(across) > room || glm::distance(o.a, o.b) > 1.0f) continue;
+        if (along < 0.5f || along > far || std::fabs(across) > room || glm::distance(o.a, o.b) > 1.0f || glm::distance(o.a, goal) < 1.0f) continue;
         push += (across > 0.0f ? -1.0f : 1.0f) * (1.0f - std::fabs(across) / room) * (1.0f - 0.7f * along / far);
     }
     return glm::clamp(push * 1.3f, -0.9f, 0.9f);
@@ -162,6 +193,9 @@ void Horse::moveCamera(Camera& camera, GLFWwindow* window, float dt){
 
 void Horse::draw(Shader& shader){
     if (!placed) return;
-    if (!model) model = std::make_unique<HorseModel>(directory, data);
-    model->draw(shader, HorsePose::getModel(body), pose.getMatrices(), pose.getHair(), body.rider);
+    if (!model) model = std::make_shared<HorseModel>(directory, *data);
+    shader.setVec4("coat", colors.coat);
+    shader.setVec4("mane", colors.mane);
+    shader.setVec4("poncho", colors.poncho);
+    model->draw(shader, HorsePose::getModel(body), pose.getMatrices(), pose.getHair(), body.rider ? HorseModel::ALL : HorseModel::FIRST);
 }

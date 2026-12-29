@@ -21,6 +21,10 @@ uniform sampler2D planeShadow;      // silhouette of the airplane seen from the 
 uniform mat4 planeShadowMat;
 uniform float planeShadowSize;
 uniform sampler2D planeShadowDepth; // where the airplane ends along the light, 0 outside
+// the same for the people around the player, size 0 when nobody is there
+uniform sampler2D crowdShadow, crowdShadowDepth;
+uniform mat4 crowdShadowMat;
+uniform float crowdShadowSize;
 uniform vec3 lampPos[3];
 uniform vec3 lampColor[3];
 uniform float time;
@@ -74,32 +78,38 @@ float cloudShadow(vec3 p){
     return exp(-sum * 1.6);
 }
 
-float airplaneShadow(vec3 p){
-    vec3 q = (planeShadowMat * vec4(p, 1.0)).xyz;
-    float behind = q.z * planeShadowSize; // distance from the airplane along the light
+float shadowOf(vec3 p, mat4 toLight, float size, sampler2D silhouette, sampler2D ends){
+    vec3 q = (toLight * vec4(p, 1.0)).xyz;
+    float behind = q.z * size; // distance from the airplane along the light
     // almost every pixel stops here
     if (max(abs(q.x), abs(q.y)) > 1.4 || q.z < -1.0) return 1.0;
 
     // the airplane doesn't shadow itself, also not at its edges
     if (q.z < 1.0){
-        float texel = 1.5 / float(textureSize(planeShadowDepth, 0).x), end = 0.0;
+        float texel = 1.5 / float(textureSize(ends, 0).x), end = 0.0;
         for (int y = -1; y <= 1; ++y)
             for (int x = -1; x <= 1; ++x)
-                end = max(end, textureLod(planeShadowDepth, q.xy * 0.5 + 0.5 + vec2(x, y) * texel, 0.0).r);
-        if (behind < (end * 2.0 - 1.0) * planeShadowSize + 0.05) return 1.0;
+                end = max(end, textureLod(ends, q.xy * 0.5 + 0.5 + vec2(x, y) * texel, 0.0).r);
+        if (behind < (end * 2.0 - 1.0) * size + 0.05) return 1.0;
         behind = max(behind, 0.0);
     }
 
     // the sun is a disc and not a point, so the edges get softer with the distance
-    float radius = (0.02 + behind * 0.0047) / (2.0 * planeShadowSize);
-    float lod = max(log2(radius * float(textureSize(planeShadow, 0).x) * 0.6), 0.0);
+    float radius = (0.02 + behind * 0.0047) / (2.0 * size);
+    float lod = max(log2(radius * float(textureSize(silhouette, 0).x) * 0.6), 0.0);
     float sum = 0.0;
     for (int i = 0; i < 12; ++i){
         float a = float(i) * 2.39996;
         vec2 offset = vec2(cos(a), sin(a)) * sqrt((float(i) + 0.5) / 12.0) * radius;
-        sum += textureLod(planeShadow, q.xy * 0.5 + 0.5 + offset, lod).a;
+        sum += textureLod(silhouette, q.xy * 0.5 + 0.5 + offset, lod).a;
     }
     return 1.0 - sum / 12.0;
+}
+
+float shadows(vec3 p){
+    float lit = shadowOf(p, planeShadowMat, planeShadowSize, planeShadow, planeShadowDepth);
+    if (crowdShadowSize > 0.0) lit = min(lit, shadowOf(p, crowdShadowMat, crowdShadowSize, crowdShadow, crowdShadowDepth));
+    return lit;
 }
 
 float hash(vec3 p){
@@ -299,7 +309,7 @@ void main(){
     if (depth < 1.0){
         col = texelFetch(sceneTexture, px, 0).rgb;
         vec3 p = camPos + dir * dist;
-        float lit = mix(1.0, cloudShadow(p) * airplaneShadow(p), lightStrength);
+        float lit = mix(1.0, cloudShadow(p) * shadows(p), lightStrength);
         // these are shadows of the sun or moon, the landing light shines into them
         float beam = beamLight(p, normalize(beamPos - p)).g * 0.7;
         lit = mix(lit, 1.0, beam / (beam + sunColor.g * 0.5 + skyAmbient.g));

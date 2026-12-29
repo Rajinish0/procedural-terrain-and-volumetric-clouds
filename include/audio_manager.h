@@ -5,6 +5,8 @@
 #include "AL/alc.h"
 #include "AL/alext.h"
 #include "sndfile.h"
+#include <atomic>
+#include <chrono>
 #include <map>
 #include <tuple>
 #include <string>
@@ -34,6 +36,15 @@ private:
     ALCdevice* device = nullptr;
     ALCcontext* context = nullptr;
     bool initOpenAL();
+
+    // The sound goes where Windows sends it, also when headphones are connected or removed later
+    void followDevice();
+    static void ALC_APIENTRY deviceChanged(ALCenum event, ALCenum type, ALCdevice* device, ALCsizei length, const ALCchar* message, void* self) ALC_API_NOEXCEPT17;
+    std::atomic<bool> otherDevice{false}; // set by a thread of OpenAL
+    std::chrono::steady_clock::time_point nextCheck;
+    LPALCREOPENDEVICESOFT reopenDevice = nullptr;
+    LPALCEVENTCONTROLSOFT eventControl = nullptr;
+    LPALCEVENTCALLBACKSOFT eventCallback = nullptr;
     std::vector<_buf_source_loop> currentPlaying;
     std::map<std::string, ALuint*> loops; // the sources of the endless sounds
 

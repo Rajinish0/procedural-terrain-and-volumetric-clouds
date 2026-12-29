@@ -1,5 +1,6 @@
 #include "horse_pose.h"
 #include "engine_consts.h"
+#include "limbs.h"
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -10,23 +11,9 @@ namespace {
     using glm::vec2;
     using glm::vec3;
     using glm::mat3;
+    using namespace Limbs;
 
-    // Around the axis to the right. A leg that hangs down swings forwards with positive angles, and the
-    // nose goes up
-    mat3 aroundX(float a){
-        const float s = std::sin(a), c = std::cos(a);
-        return mat3(vec3(1, 0, 0), vec3(0, c, s), vec3(0, -s, c));
-    }
-    mat3 aroundY(float a){
-        const float s = std::sin(a), c = std::cos(a);
-        return mat3(vec3(c, 0, -s), vec3(0, 1, 0), vec3(s, 0, c));
-    }
-    mat3 aroundZ(float a){
-        const float s = std::sin(a), c = std::cos(a);
-        return mat3(vec3(c, s, 0), vec3(-s, c, 0), vec3(0, 0, 1));
-    }
-
-    // the same in the plane of a leg: (y, z)
+    // like aroundX, in the plane of a leg: (y, z)
     vec2 turned(vec2 v, float a){
         const float s = std::sin(a), c = std::cos(a);
         return {v.x * c - v.y * s, v.x * s + v.y * c};
@@ -45,35 +32,6 @@ namespace {
         const float across = std::sqrt(std::max(ab * ab - along * along, 0.0f));
         const vec2 dir = way / d, normal(-dir.y, dir.x);
         return a + dir * along + normal * (glm::dot(normal, towards) >= 0.0f ? across : -across);
-    }
-
-    // turns a limb of two parts so that its end reaches a point, and the middle joint stays on its side
-    struct Limb{ vec3 middle, end; mat3 upper, lower; };
-    Limb reach(vec3 a0, vec3 b0, vec3 c0, vec3 a, vec3 c, const mat3& body){
-        const float ab = glm::distance(a0, b0), bc = glm::distance(b0, c0);
-        vec3 way = c - a;
-        float d = glm::length(way);
-        const float longest = (ab + bc) * 0.999f;
-        if (d > longest){ way *= longest / d; d = longest; }
-        d = std::max(d, std::fabs(ab - bc) * 1.01f + 1e-4f);
-        const vec3 dir = glm::normalize(way), dir0 = glm::normalize(c0 - a0);
-        auto off = [](vec3 v, vec3 axis){ return v - axis * glm::dot(v, axis); };
-        const vec3 out0 = glm::normalize(off(b0 - a0, dir0));
-        const vec3 out = glm::normalize(off(body * out0, dir) + 1e-5f);
-        const float along = (d * d + ab * ab - bc * bc) / (2.0f * d);
-        Limb l;
-        l.middle = a + dir * along + out * std::sqrt(std::max(ab * ab - along * along, 0.0f));
-        l.end = a + dir * d;
-        auto basis = [](vec3 along, vec3 out){
-            along = glm::normalize(along);
-            const vec3 across = glm::normalize(glm::cross(along, out));
-            return mat3(along, across, glm::cross(across, along));
-        };
-        const vec3 axis0 = glm::cross(dir0, out0), axis = glm::cross(dir, out); // of the bending joint
-        auto turn = [&](vec3 from, vec3 to){ return basis(to, axis) * glm::transpose(basis(from, axis0)); };
-        l.upper = turn(b0 - a0, l.middle - a);
-        l.lower = turn(c0 - b0, l.end - l.middle);
-        return l;
     }
 
     const vec3 LIPS(0.0f, -0.575f, -0.375f); // from the joint of the head
@@ -260,6 +218,17 @@ void HorsePose::moveFeet(float dt, const Body& body, const Ground& ground){
     }
 }
 
+bool HorsePose::pat(){
+    if (patting < PATS || gait == GALLOP || lowered > 0.0f) return false;
+    patting = 0.0f;
+    return true;
+}
+
+glm::vec3 HorsePose::getSkin(const Body& body, const std::string& bone, glm::vec3 rest) const{
+    if (bones.empty()) return body.position;
+    return vec3(getModel(body) * matrices[find(bone.c_str())] * glm::vec4(rest, 1.0f));
+}
+
 void HorsePose::update(float dt, const Body& body, const Ground& ground){
     if (bones.empty() || dt <= 0.0f) return;
     auto approach = [dt](float rate){ return 1.0f - std::exp(-rate * dt); };
@@ -285,8 +254,14 @@ void HorsePose::update(float dt, const Body& body, const Ground& ground){
     }
     else dripping = std::max(dripping - dt / 3.5f, 0.0f);
     // nobody holds the reins, and the grass looks good
-    const bool eats = !body.rider && !reaches && idle > 5.0f && std::fmod(idle, 34.0f) > 9.0f;
+    const bool eats = !body.alert && !reaches && idle > 5.0f && std::fmod(idle, 34.0f) > 9.0f;
     grazing += ((eats ? 1.0f : 0.0f) - grazing) * approach(1.3f);
+    enjoys += ((body.petted != 0.0f ? 1.0f : 0.0f) - enjoys) * approach(1.6f);
+    friendly += (body.petted - friendly) * approach(1.6f);
+    patting += dt;
+    waving += dt;
+    looking += (wantedLook - looking) * approach(4.0f);
+    wantedLook = 0.0f;
 
     const float before = bob;
     moveFeet(dt, body, ground);
@@ -349,13 +324,15 @@ void HorsePose::solve(const Body& body, const Ground& ground){
     // --- neck and head. They nod against the movement of the body
     const float nod = walks * 0.120f * std::cos(2.0f * c + 0.6f) + moving * trotting * 0.035f * std::cos(2.0f * c)
                     + moving * galloping * 0.18f * std::cos(c - 0.05f * turn) + 0.02f * std::sin(time * 0.53f) + 0.012f * std::sin(time * 1.37f);
-    const float look = still * (1.0f - grazing) * (1.0f - getDrinking()) * (0.22f * std::sin(time * 0.31f) + 0.13f * std::sin(time * 0.83f + 1.0f)) - walks * 0.05f * std::cos(c + 0.5f) + 0.03f * moving * std::sin(time * 0.61f);
+    const float look = still * (1.0f - grazing) * (1.0f - getDrinking()) * (1.0f - 0.85f * enjoys) * (0.22f * std::sin(time * 0.31f) + 0.13f * std::sin(time * 0.83f + 1.0f)) - walks * 0.05f * std::cos(c + 0.5f) + 0.03f * moving * std::sin(time * 0.61f);
     const float up = glm::mix(glm::mix(0.36f, 0.24f, moving), 0.30f, trotting) * (1.0f - 0.45f * galloping) - 0.9f * pitch - 0.45f * body.slope;
     const float chew = grazing * 0.03f * std::sin(time * 7.0f);
-    const float raise[] = {glm::mix(up * 0.75f + nod, -0.86f, grazing), glm::mix(up * 0.45f + nod * 0.4f, -0.52f, grazing),
-                           glm::mix(up * 0.05f, -0.22f, grazing), glm::mix(-up * 0.75f - nod * 0.7f, 0.62f + chew, grazing)};
+    // the head sinks a little when somebody is nice to it, and comes closer to him
+    const float sinks = enjoys * (0.13f + 0.02f * std::sin(time * 0.9f));
+    const float raise[] = {glm::mix(up * 0.75f + nod - sinks, -0.86f, grazing), glm::mix(up * 0.45f + nod * 0.4f - sinks, -0.52f, grazing),
+                           glm::mix(up * 0.05f, -0.22f, grazing), glm::mix(-up * 0.75f - nod * 0.7f + 1.2f * sinks, 0.62f + chew, grazing)};
     const float side = -bend * 0.13f - look * 0.33f + grazing * 0.10f * std::sin(time * 0.4f);
-    const float aside[] = {side, side, side, -bend * 0.10f - look * 0.3f};
+    const float aside[] = {side, side - 0.04f * friendly, side - 0.10f * friendly, -bend * 0.10f - look * 0.3f - 0.16f * friendly};
     solveNeck(body, ground, ribs, raise, aside);
     const mat3 skull = turns[head];
     for (int i = 0; i < 2; ++i){
@@ -364,7 +341,7 @@ void HorsePose::solve(const Body& body, const Ground& ground){
         const float listen = std::sin(time * 0.7f + 2.4f * i) * std::sin(time * 0.43f + i), twitch = std::pow(std::max(std::sin(time * 1.1f + 2.0f * i), 0.0f), 24.0f);
         // and they move with every gulp
         const float swallow = lowered >= 1.0f ? std::pow(std::sin(glm::pi<float>() * gulp), 6.0f) : 0.0f;
-        const mat3 e = skull * aroundY(-s * (0.35f * listen + 0.4f * twitch) * (1.0f - 0.7f * galloping)) * aroundX(-0.55f * galloping - 0.05f - 0.30f * swallow);
+        const mat3 e = skull * aroundY(-s * (0.35f * listen + 0.4f * twitch) * (1.0f - 0.7f * galloping) * (1.0f - 0.7f * enjoys) - s * 0.45f * enjoys) * aroundX(-0.55f * galloping - 0.22f * enjoys - 0.05f - 0.30f * swallow);
         setBone(ear[i], follow(ear[i], head, skull), e);
     }
 
@@ -568,9 +545,11 @@ void HorsePose::solveRider(const Body& body){
     const vec3 seat = onSaddle(rest(hips)) + vec3(0.0f, rises + gallops * (0.035f - 0.55f * (bob + 0.09f)), -0.035f * rises / 0.075f - 0.05f * gallops);
     const float walks = moving * (1.0f - trotting) * (1.0f - galloping);
 
+    const float pats = glm::smoothstep(0.0f, 0.45f, patting) * glm::smoothstep(PATS, PATS - 0.5f, patting);
+
     // the horse is tilted by the ground and the gait, he isn't
     const float upright = -(body.slope * 0.85f + pitch) * 0.72f;
-    const float forward = -0.03f * moving - 0.10f * trotting - 0.36f * gallops - 0.12f * std::max(body.slope, 0.0f) - 0.10f * getDrinking() - 0.012f * glm::clamp(braking, -6.0f, 6.0f);
+    const float forward = -0.03f * moving - 0.10f * trotting - 0.36f * gallops - 0.12f * std::max(body.slope, 0.0f) - 0.10f * getDrinking() - 0.30f * pats - 0.012f * glm::clamp(braking, -6.0f, 6.0f);
     const float swing = walks * 0.045f * std::sin(2.0f * c - 0.4f) + gallops * 0.05f * std::cos(c - 0.35f * turn);
     const float breath = 0.008f * std::sin(time * 1.7f);
     const mat3 pelvisTurn = back * aroundX(upright + 0.55f * forward + swing);
@@ -580,7 +559,7 @@ void HorsePose::solveRider(const Body& body){
     const mat3 upperTurn = middleTurn * aroundY(-0.10f * bend) * aroundX(0.20f * forward - 0.4f * swing + breath);
     setBone(breast, joints[waist] + middleTurn * (rest(breast) - rest(waist)), upperTurn);
     // he looks where they are going
-    const mat3 headTurn = upperTurn * aroundY(-0.28f * bend + 0.10f * (1.0f - moving) * std::sin(time * 0.23f)) * aroundX(-0.85f * forward + 0.2f * swing);
+    const mat3 headTurn = upperTurn * aroundY(-looking) * aroundY(-0.28f * bend + 0.10f * (1.0f - moving) * std::sin(time * 0.23f)) * aroundX(-0.85f * forward + 0.2f * swing);
     setBone(face, joints[breast] + upperTurn * (rest(face) - rest(breast)), headTurn);
 
     const vec3 give = (joints[head] - (joints[chest] + turns[chest] * (rest(head) - rest(chest)))) * glm::mix(0.10f, 0.16f, getDrinking()); // the hands follow the mouth
@@ -588,10 +567,23 @@ void HorsePose::solveRider(const Body& body){
         const vec3 shoulder = joints[breast] + upperTurn * (rest(s.upper) - rest(breast));
         const vec3 withHorse = joints[chest] + turns[chest] * (rest(s.hand) - rest(chest)), withRider = joints[breast] + upperTurn * (rest(s.hand) - rest(breast));
         vec3 hand = glm::mix(withHorse, withRider, 0.45f) + give + vec3(0.05f * bend, -0.03f * gallops, -0.05f * gallops);
-        const Limb arm = reach(rest(s.upper), rest(s.lower), rest(s.hand), shoulder, hand, upperTurn);
+        if (&s == &sides[1] && pats > 0.0f){
+            // the flat hand on the side of the neck, up and down again
+            const float lifted = 0.055f * std::fabs(std::sin(glm::pi<float>() * (patting - 0.45f) / 0.45f)) + 0.12f * (1.0f - pats);
+            const vec3 neckAt = joints[neck[0]] + turns[neck[0]] * (vec3(0.165f + lifted, 1.655f + 0.5f * lifted, -0.60f) - rest(neck[0]));
+            hand = glm::mix(hand, neckAt, pats);
+        }
+        const float waves = &s == &sides[1] ? glm::smoothstep(0.0f, 0.5f, waving) * glm::smoothstep(WAVE, WAVE - 0.6f, waving) : 0.0f;
+        const float swing = std::sin(waving * 10.0f) * glm::smoothstep(0.3f, 0.6f, waving);
+        if (waves > 0.0f) hand = glm::mix(hand, shoulder + upperTurn * vec3(0.27f + 0.07f * swing, 0.32f, -0.14f), waves) + upperTurn * vec3(0.12f, 0.0f, -0.10f) * std::sin(waves * glm::pi<float>());
+        Limb arm = reach(rest(s.upper), rest(s.lower), rest(s.hand), shoulder, hand, upperTurn);
+        if (waves > 0.0f){ // the elbow points down
+            const vec3 across = arm.middle - 0.5f * (shoulder + hand);
+            arm = reachOut(rest(s.upper), rest(s.lower), rest(s.hand), shoulder, hand, glm::mix(across, upperTurn * vec3(0.25f, -0.35f, 0.05f), waves));
+        }
         setBone(s.upper, shoulder, arm.upper);
         setBone(s.lower, arm.middle, arm.lower);
-        setBone(s.hand, arm.end, glm::mat3(glm::mat4(arm.lower)));
+        setBone(s.hand, arm.end, arm.lower);
 
         const vec3 hip = seat + pelvisTurn * (rest(s.thigh) - rest(hips));
         const Limb leg = reach(rest(s.thigh), rest(s.calf), rest(s.foot), hip, onSaddle(rest(s.foot)), back);

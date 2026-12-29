@@ -20,7 +20,8 @@ void ChaseCamera::readMouse(GLFWwindow* window){
         glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
         glfwGetCursorPos(window, &dragX, &dragY);
     }
-    else if (!pressed && dragging)
+    // maybe another camera has hidden it
+    else if (!pressed && (dragging || glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_DISABLED))
         glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
     dragging = pressed;
 

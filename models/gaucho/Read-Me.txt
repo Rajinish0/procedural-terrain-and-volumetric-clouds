@@ -1,0 +1,19 @@
+The gaucho on foot
+------------------
+
+Model and clothes, public domain (CC0, https://creativecommons.org/publicdomain/zero/1.0/):
+Gaucho : "Gaucho playing guitar", https://opengameart.org/content/gaucho-playing-guitar
+Hat    : "Gaucho drinking mate", https://opengameart.org/content/gaucho-drinking-mate
+
+The movements are recordings of real people from the CMU Graphics Lab Motion Capture Database,
+http://mocap.cs.cmu.edu, free for all uses. The database was created with funding from NSF EIA-0196217.
+As BVH files from https://github.com/una-dinosauria/cmu-mocap (converted by Bruce Hahne):
+idle   : 40_12, the arms hang down like in the walk
+walk   : 07_01
+run    : 09_01
+
+The poncho and the hair were made for this game.
+
+gaucho.mesh is like models/horse/horse.mesh, see HorseModel::load. gaucho.clips has one round of every
+movement, see GauchoPose::load: the position of the hips and the turn of every bone relative to its
+parent. One unit is one meter, he looks towards -z.

@@ -43,6 +43,8 @@ public:
 
     // start is how far behind the middle of the vehicle its shadow begins
     void setVehicleShadow(const VehicleShadow& shadow);
+    // the one of the people around, nullptr when nobody is there
+    void setCrowdShadow(const VehicleShadow* shadow) { crowdShadow = shadow; }
 
     // see Weather::getBolt
     void setBolt(const std::vector<Weather::Segment>& bolt);
@@ -69,6 +71,7 @@ private:
            detailTextureId,
            shapeTextureId;
     Plane plane;
+    const VehicleShadow* crowdShadow = nullptr;
     GLuint planeShadowT = 0, planeShadowDepthT = 0;
     glm::mat4 planeShadowMat = glm::mat4(1.0f);
 

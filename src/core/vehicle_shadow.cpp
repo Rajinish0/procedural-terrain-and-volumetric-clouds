@@ -3,8 +3,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <iostream>
 
-VehicleShadow::VehicleShadow(){
-    const int width = REngine::PLANE_SHADOW_RESOLUTION;
+VehicleShadow::VehicleShadow(int resolution) :resolution(resolution){
+    const int width = resolution;
     glGenTextures(1, &texture);
     glBindTexture(GL_TEXTURE_2D, texture);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, width, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
@@ -51,7 +51,7 @@ void VehicleShadow::draw(glm::vec3 center, float size, glm::vec3 sunDirection,
 
     GLint viewport[4];
     glGetIntegerv(GL_VIEWPORT, viewport);
-    glViewport(0, 0, REngine::PLANE_SHADOW_RESOLUTION, REngine::PLANE_SHADOW_RESOLUTION);
+    glViewport(0, 0, resolution, resolution);
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     glDisable(GL_CLIP_DISTANCE0);
     glEnable(GL_DEPTH_TEST);

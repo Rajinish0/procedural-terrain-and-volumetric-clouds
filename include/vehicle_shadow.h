@@ -4,6 +4,7 @@
 #include <glad/glad.h>
 #include <glm/glm.hpp>
 #include <functional>
+#include "engine_consts.h"
 
 /*
 The sun is so far away that its light is parallel: whatever is behind the silhouette of the airplane
@@ -12,7 +13,7 @@ The depth tells where the vehicle ends, so it doesn't shade itself but everythin
 */
 class VehicleShadow{
 public:
-    VehicleShadow();
+    explicit VehicleShadow(int resolution = REngine::PLANE_SHADOW_RESOLUTION);
     ~VehicleShadow();
     VehicleShadow(const VehicleShadow&) = delete;
     VehicleShadow& operator=(const VehicleShadow&) = delete;
@@ -30,6 +31,7 @@ private:
     GLuint fbo = 0, texture = 0, depth = 0;
     glm::mat4 matrix = glm::mat4(1.0f);
     float size = 1.0f;
+    int resolution;
 };
 
 #endif

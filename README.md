@@ -16,13 +16,22 @@ Press B to get on a horse and ride over the land, from a walk to a gallop:
 
 Stop in shallow water and the horse drinks. A railway runs through the islands from west to east, over bridges and through tunnels, and a steam train stops at the villages. It brakes when you stand on the rails.
 
+Press E to get off the horse and walk around on foot. Whistle with H and it comes to you, wherever you left it, and P strokes its neck.
+
+People live in the villages: they walk from door to door, talk to each other, look at the water from the piers, wait for the train, and go home at night or when it rains. Other riders travel through the land. Greet them with G and they wave back.
+
 ![A steam train crosses a bridge between two cliffs, the sun sets behind it](docs/train.jpg)
 
 | Key | |
 |---|---|
-| W, A, S, D | sail, ride or fly |
+| W, A, S, D | sail, ride, walk or fly |
 | Down, Up | nose of the seaplane up or down. W and Down take off from the water, S slows down to land on it |
 | B | change from the boat to the horse to the airplane |
+| E | get off the horse, or on again when it is close |
+| H | whistle for the horse |
+| P | stroke the horse, or pat it from the saddle |
+| G | greet people and other riders |
+| Shift | run |
 | Space | load and unload at a pier, or drop a package from the airplane |
 | R | start or stop the rain, or the snow in the winter |
 | F | winter or summer |

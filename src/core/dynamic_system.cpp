@@ -7,9 +7,11 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
     Shader& waterShader, Airplane& airplane, float maxHeight, float waterHeight)
         :waterHeight(waterHeight), terrain(camera), villages(waterHeight), trees(waterHeight), rocks(waterHeight), grass(waterHeight), birds(waterHeight), boat(waterHeight),
         horse("models/horse", waterHeight, [this](glm::vec2 p){ return railway.heightAt(p, Village::height(p), horse.getPos().y); }),
+        gaucho("models/gaucho", waterHeight, [this](glm::vec2 p){ return std::max(railway.heightAt(p, Village::height(p), gaucho.getPos().y), villages.pierAt(p, Village::height(p))); }),
         // the pillars of the bridges are like shallow water for the ships
         traffic(waterHeight, [this, waterHeight](glm::vec2 p){ return railway.isPier(p, 3.0f) ? 0.0f : waterHeight - Village::height(p, 6); }),
         railway(waterHeight),
+        people("models/people", waterHeight, worldOfPeople()), riders("models/horse", waterHeight, worldOfRiders()),
         seaLife(waterHeight, [waterHeight](glm::vec2 p){ return waterHeight - Village::height(p, 5); }),
         camera(camera), airplane(airplane), shader(shader), normalShader(normalShader), airplaneShader(airplaneShader), waterShader(waterShader),
         noiseTexture(funcs::genNoiseTexture()), water(waterShader, waterHeight, noiseTexture)
@@ -42,6 +44,8 @@ void DynamicSystem::update(float dt){
     boat.update(dt, waveTime);
     if (isSailing()) boat.moveCamera(camera, window, dt);
     moveHorse(dt);
+    moveGaucho(dt);
+    movePeople(dt);
     updateWake(dt);
     birds.update(dt, getPlayerPos(), storm > 0.4f ? -1.0f : sunHeight); // they don't like rain
     updateCameraVelocity(dt);
@@ -50,7 +54,8 @@ void DynamicSystem::update(float dt){
     const glm::vec2 player(getPlayerPos().x, getPlayerPos().z);
     villages.findPiers(player, 900.0f, piers);
     if (!waiting && !villages.busy()) traffic.update(dt, waveTime, getWaves(), player, boat.isPlaced() ? &boat : nullptr, piers);
-    const glm::vec3 feet = horse.getPos();
+    // the trains brake for both of them
+    const glm::vec3 feet = isOnFoot() && !railway.isOnTrack(horse.getPos()) ? gaucho.getPos() : horse.getPos();
     if (!waiting) railway.update(dt, camera.position, isRiding() ? &feet : nullptr);
     updateSeaLife(dt);
     water.update(dt);
@@ -70,26 +75,123 @@ void DynamicSystem::steerBoat(){
     if (window) boat.readKeys(window);
 }
 
+void DynamicSystem::findObstacles(glm::vec3 position, float around, std::vector<Boat::Obstacle>& obstacles, bool onFoot) const{
+    const glm::vec2 here(position.x, position.z);
+    villages.findObstacles(here, obstacles, !onFoot);
+    villages.findHouses(here, obstacles);
+    trees.findTrunks(here, around, obstacles);
+    rocks.findBoulders(here, around, obstacles);
+    railway.findObstacles(position, around, obstacles);
+    railway.findRailings(position, obstacles);
+}
+
+// ------------------------------------------------------------------------- the others
+
+People::World DynamicSystem::worldOfPeople(){
+    People::World w;
+    w.ground = [this](glm::vec2 p){
+        const float land = Village::height(p);
+        return std::max({land, railway.heightAt(p, land, land), villages.pierAt(p, land)});
+    };
+    w.village = [this](glm::ivec2 cell){ return villages.enabled ? villages.find(cell) : nullptr; };
+    w.obstacles = [this](glm::vec2 p, std::vector<Boat::Obstacle>& obstacles){
+        trees.findTrunks(p, 2.5f, obstacles);
+        rocks.findBoulders(p, 2.5f, obstacles);
+    };
+    // it runs in the background, that is why it doesn't ask the railway
+    w.isBlocked = [water = waterHeight](glm::vec2 p){
+        for (const auto& track : Stretch::around(glm::ivec2(glm::floor(p / Village::CELL)), 0.0f, water))
+            if (track->distanceTo(p) < 6.5f) return true;
+        return false;
+    };
+    w.sunlit = [this](glm::vec3 p){ return isSunlit(p); };
+    w.stands = [this](glm::vec2 p, std::vector<People::Stand>& stands){
+        std::vector<RailwayModels::Platform> platforms;
+        railway.findPlatforms(p, 190.0f, platforms);
+        if (platforms.size() > 2) platforms.resize(2); // both halves of the nearest station
+        for (const RailwayModels::Platform& q : platforms)
+            for (float d : {6.5f, 9.0f, 14.5f}){
+                const glm::vec2 at = glm::vec2(q.middle.x, q.middle.z) + q.along * d + q.right * (2.7f + 0.04f * d);
+                stands.push_back({at, std::atan2(-q.right.x, q.right.y)});
+            }
+    };
+    return w;
+}
+
+Riders::World DynamicSystem::worldOfRiders(){
+    Riders::World w;
+    w.ground = [this](glm::vec2 p){ const float land = Village::height(p); return railway.heightAt(p, land, land); };
+    w.isRideable = [this](glm::vec2 p){
+        const float h = Village::height(p, 5), r = 3.0f;
+        if (h < waterHeight + 0.5f) return false;
+        const glm::vec2 slope = glm::vec2(Village::height(p + glm::vec2(r, 0), 5) - Village::height(p - glm::vec2(r, 0), 5),
+                                          Village::height(p + glm::vec2(0, r), 5) - Village::height(p - glm::vec2(0, r), 5)) / (2.0f * r);
+        if (glm::length(slope) > 0.55f || railway.trackIn(p) != glm::vec4(0.0f)) return false;
+        const Village* v = villages.find(glm::ivec2(glm::floor(p / Village::CELL)));
+        return !v || v->toHouse(p) > 1.5f;
+    };
+    w.obstacles = [this](glm::vec3 p, float around, std::vector<Boat::Obstacle>& obstacles){ findObstacles(p, around, obstacles); };
+    w.sunlit = [this](glm::vec3 p){ return isSunlit(p); };
+    return w;
+}
+
+void DynamicSystem::greet(){
+    if (!isRiding() || greeting < 2.5f) return;
+    greeting = 0.0f;
+    if (gaucho.isOnFoot()) gaucho.getPose().wave();
+    else horse.getPose().wave();
+}
+
+void DynamicSystem::movePeople(float dt){
+    if (waiting || dt <= 0.0f) return;
+    greeting += dt;
+    People::Player player;
+    player.position = getPlayerPos();
+    const glm::vec3 nose = getPlayerDirection(), way = (player.position - lastPlayer) / dt;
+    lastPlayer = player.position;
+    player.ahead = glm::normalize(glm::vec2(nose.x, nose.z) + 1e-5f);
+    if (glm::length(way) < 60.0f) player.velocity = {way.x, way.z};
+    player.half = isRiding() && !isOnFoot() ? 1.1f : 0.0f;
+    player.greets = greeting > 0.5f && greeting < 1.6f; // when they have seen it
+    // at night only a few are still outside, and rain isn't nice either
+    const float day = glm::smoothstep(-0.22f, 0.02f, sunHeight);
+    people.update(dt, camera.position, player, glm::mix(0.10f, 1.0f, day) * (1.0f - 0.65f * glm::smoothstep(0.25f, 0.6f, storm)));
+    riders.update(dt, player, glm::normalize(glm::vec2(camera.direction.x, camera.direction.z) + 1e-5f), isFlying() || villages.busy() ? 0 : day > 0.5f ? Riders::MOST : 1);
+    People::Step step;
+    while (people.stepped(step)) stepOn(step.position, glm::vec2(0.0f), step.strength, 0.0f, true, Y_AXIS);
+}
+
 void DynamicSystem::moveHorse(float dt){
-    if (!horse.isPlaced() || glm::distance(horse.getPos(), camera.position) > 500.0f) return;
-    const glm::vec2 here(horse.getPos().x, horse.getPos().z);
+    if (!horse.isPlaced() || (!called && glm::distance(horse.getPos(), camera.position) > 500.0f)) return;
+    const bool ridden = isRiding() && !gaucho.isOnFoot();
     horse.obstacles.clear();
-    if (isRiding()){
-        const float around = 6.0f + 1.3f * std::fabs(horse.getSpeed());
-        villages.findObstacles(here, horse.obstacles);
-        villages.findHouses(here, horse.obstacles);
-        trees.findTrunks(here, around, horse.obstacles);
-        rocks.findBoulders(here, around, horse.obstacles);
-        railway.findObstacles(horse.getPos(), around, horse.obstacles);
-        railway.findRailings(horse.getPos(), horse.obstacles);
-        if (window) horse.readKeys(window);
+    if (ridden || called) findObstacles(horse.getPos(), 6.0f + 1.3f * std::fabs(horse.getSpeed()), horse.obstacles);
+    if (ridden || called){
+        const glm::vec2 here(horse.getPos().x, horse.getPos().z);
+        people.findObstacles(here, 4.0f + 0.8f * std::fabs(horse.getSpeed()), horse.obstacles);
+        riders.findObstacles(here, 6.0f, horse.obstacles);
     }
-    horse.ridden = isRiding();
+    if (ridden){
+        if (window) horse.readKeys(window);
+        if (wantsOff){
+            const float speed = horse.getSpeed();
+            horse.steer(speed > 0.0f ? -1.0f : 0.0f, 0.0f);
+            if (std::fabs(speed) < 0.6f){
+                gaucho.obstacles = horse.obstacles;
+                gaucho.climb(horse); // not where the water is too deep for him
+                wantsOff = called = false;
+            }
+        }
+    }
+    else if (called) bringHorse(dt);
+    horse.ridden = isRiding() && !gaucho.isOnFoot();
+    horse.alert = called || (gaucho.isOnFoot() && gaucho.getState() != Gaucho::WALKING);
+    horse.petted = gaucho.isPetting();
     horse.waveStrength = getWaves();
     horse.waveTime = waveTime - std::min(dt, 0.25f);
     horse.update(dt);
     horse.covered = railway.inTunnel(horse.getPos() + Y_AXIS) > 0.0f;
-    if (isRiding()){
+    if (horse.ridden){
         horse.moveCamera(camera, window, dt);
         railway.confine(horse.getPos() + Y_AXIS * 1.95f, camera.position);
     }
@@ -98,20 +200,113 @@ void DynamicSystem::moveHorse(float dt){
     if (pose.gulped()) seaLife.sip(pose.getLips(horse.getBody()));
     if (pose.getDripping() > 0.0f) seaLife.drip(pose.getLips(horse.getBody()), pose.getDripping(), dt);
     HorsePose::Step step;
-    while (pose.stepped(step)){
-        const glm::vec2 p(step.position.x, step.position.z);
-        const Village* village = villages.find(glm::ivec2(glm::floor(p / Village::CELL)));
-        const float above = step.position.y - waterHeight, slope = std::acos(glm::clamp(horse.getGroundNormal().y, -1.0f, 1.0f));
-        const bool track = railway.isOnTrack(step.position), path = track || (village && village->isPath(p));
-        const bool snow = !track && slope < 0.75f && Weather::snowCover(above, winter) > 0.6f;
-        HoofSound::Ground ground = above < 0.02f ? HoofSound::WATER : !snow && (path || slope > 0.55f) ? HoofSound::HARD : HoofSound::SOFT;
-        hoofSounds.push_back({ground, step.strength, step.position, step.ago});
-        const glm::vec3 nose = horse.getDirection();
-        const glm::vec2 velocity = glm::vec2(nose.x, nose.z) * horse.getSpeed();
-        if (ground == HoofSound::WATER) seaLife.step({p.x, waterHeight + 0.02f, p.y}, velocity, step.strength, true);
-        else if (step.strength > 0.4f && storm < 0.3f && (snow || path || above < 2.2f)) seaLife.step(step.position + Y_AXIS * 0.05f, velocity, step.strength, false);
-    }
+    const glm::vec3 nose = horse.getDirection();
+    while (pose.stepped(step))
+        stepOn(step.position, glm::vec2(nose.x, nose.z) * horse.getSpeed(), step.strength, step.ago, false, horse.getGroundNormal());
+}
+
+// The sound, the splash or the dust of a hoof or a boot
+void DynamicSystem::stepOn(glm::vec3 position, glm::vec2 velocity, float strength, float ago, bool boot, glm::vec3 normal){
+    const glm::vec2 p(position.x, position.z);
+    const Village* village = villages.find(glm::ivec2(glm::floor(p / Village::CELL)));
+    const float above = position.y - waterHeight, slope = std::acos(glm::clamp(normal.y, -1.0f, 1.0f));
+    const bool track = railway.isOnTrack(position), path = track || (village && village->isPath(p));
+    const bool snow = !track && slope < 0.75f && Weather::snowCover(above, winter) > 0.6f;
+    HoofSound::Ground ground = above < 0.02f ? HoofSound::WATER : !snow && (path || slope > 0.55f) ? HoofSound::HARD : snow && boot ? HoofSound::SNOW : HoofSound::SOFT;
+    hoofSounds.push_back({ground, strength, position, ago, boot});
     if (hoofSounds.size() > 32) hoofSounds.erase(hoofSounds.begin(), hoofSounds.end() - 32);
+    if (boot) strength *= 0.45f; // he isn't as heavy
+    if (ground == HoofSound::WATER) seaLife.step({p.x, waterHeight + 0.02f, p.y}, velocity, strength, true);
+    else if (strength > (boot ? 0.3f : 0.4f) && storm < 0.3f && (snow || path || above < 2.2f)) seaLife.step(position + Y_AXIS * 0.05f, velocity, strength, false);
+}
+
+void DynamicSystem::climb(){
+    if (!isRiding()) return;
+    if (!gaucho.isOnFoot()) wantsOff = true;
+    else if (gaucho.climb(horse)) called = false;
+}
+
+void DynamicSystem::pet(){
+    if (!isRiding()) return;
+    if (!gaucho.isOnFoot()) horse.getPose().pat();
+    else if (gaucho.pet(horse)) called = false;
+}
+
+bool DynamicSystem::whistle(){
+    if (!isOnFoot() || !gaucho.whistle()) return false;
+    called = true;
+    callTime = stuckTime = 0.0f;
+    nearest = 1e6f;
+    return true;
+}
+
+// It hears him and comes. When it is far away or can't find a way, it comes from another place
+void DynamicSystem::bringHorse(float dt){
+    callTime += dt;
+    if (callTime < 0.9f) return;
+    const glm::vec3 player = gaucho.getPos();
+    const glm::vec2 to(player.x, player.z);
+    const float distance = glm::distance(glm::vec2(horse.getPos().x, horse.getPos().z), to);
+    if (distance < nearest - 0.5f){
+        nearest = distance;
+        stuckTime = 0.0f;
+    }
+    else if (distance > 9.0f || horse.getSpeed() < 0.6f) stuckTime += dt; // otherwise it follows him while he walks
+    if (distance > 95.0f || (stuckTime > 5.0f && distance > 9.0f) || (callTime > 18.0f && distance > 25.0f)){
+        callTime = 1.0f;
+        placeHorseNear(to);
+        stuckTime = 0.0f;
+        nearest = 1e6f;
+        return;
+    }
+    horse.obstacles.push_back({to, to, 0.3f});
+    if (horse.comeTo(to, 2.3f) || (stuckTime > 2.0f && distance <= 6.0f)) called = false;
+}
+
+// Best behind the camera, so nobody sees where it comes from, and where it can walk to him
+void DynamicSystem::placeHorseNear(glm::vec2 to){
+    const float behind = std::atan2(-camera.direction.z, -camera.direction.x);
+    auto isDry = [&](glm::vec2 from){
+        const float distance = glm::distance(from, to);
+        for (float t = 0.0f; t < distance; t += 1.5f)
+            if (Village::height(glm::mix(from, to, t / distance)) < waterHeight - 0.8f * Horse::DEEPEST) return false;
+        return true;
+    };
+    for (float turn : {0.0f, 0.5f, -0.5f, 1.0f, -1.0f, 1.6f, -1.6f, 2.3f, -2.3f, 3.1f})
+        for (float away : {40.0f, 31.0f, 23.0f, 16.0f}){
+            const glm::vec2 from = to + away * glm::vec2(std::cos(behind + turn), std::sin(behind + turn));
+            glm::vec2 p;
+            float heading;
+            if (!horse.canStand(from) || !findPasture(from, p, heading) || glm::distance(p, from) > 9.0f || !isDry(p)) continue;
+            horse.place(p, glm::degrees(std::atan2(to.x - p.x, p.y - to.y)));
+            return;
+        }
+}
+
+void DynamicSystem::moveGaucho(float dt){
+    if (!isOnFoot()) return;
+    const glm::vec3 position = gaucho.getPos();
+    gaucho.obstacles.clear();
+    findObstacles(position, 6.0f, gaucho.obstacles, true);
+    people.findObstacles({position.x, position.z}, 4.0f, gaucho.obstacles);
+    riders.findObstacles({position.x, position.z}, 5.0f, gaucho.obstacles);
+    if (window) gaucho.readKeys(window, camera);
+    gaucho.update(dt, horse);
+    gaucho.covered = railway.inTunnel(gaucho.getPos() + Y_AXIS) > 0.0f;
+    if (!gaucho.isOnFoot()){ // he sits in the saddle again
+        horse.ridden = true;
+        horse.resetCamera();
+        return;
+    }
+    houses.clear();
+    villages.findHouses({position.x, position.z}, houses);
+    gaucho.moveCamera(camera, window, dt, houses);
+    railway.confine(gaucho.getPos() + Y_AXIS * 1.5f, camera.position);
+
+    GauchoPose::Step step;
+    const glm::vec3 nose = gaucho.getDirection();
+    while (gaucho.getPose().stepped(step))
+        stepOn(step.position, glm::vec2(nose.x, nose.z) * gaucho.getSpeed(), step.strength, 0.0f, true, gaucho.getGroundNormal());
 }
 
 bool DynamicSystem::hear(HoofSound& sound){
@@ -234,6 +429,8 @@ bool DynamicSystem::setVehicle(Vehicle next){
         horse.moveCamera(camera, nullptr, 0.0f);
     }
     else airplane.placeCamera();
+    gaucho.ride();
+    wantsOff = called = false;
     water.wake.stop();
     vehicle = next;
     trees.open = isRiding();
@@ -292,14 +489,20 @@ void DynamicSystem::setViewAndShadows(Shader& s, bool reflected){
 
 void DynamicSystem::drawShadow(){
     if (isRiding()){
+        // The horse is in it too when it stands close to the gaucho
+        const glm::vec3 player = getPlayerPos();
+        const float apart = glm::distance(player, horse.getPos());
+        const bool both = !isOnFoot() || apart < 15.0f;
+        const glm::vec3 center = both ? glm::mix(horse.getPos(), player, apart > 0.0f ? glm::clamp(0.5f + 0.4f / apart, 0.5f, 1.0f) * glm::smoothstep(0.0f, 1.0f, apart) : 0.0f) : player;
         // the lamps of a tunnel are above it
-        const float under = glm::smoothstep(0.0f, 9.0f, railway.inTunnel(horse.getPos() + Y_AXIS));
+        const float under = glm::smoothstep(0.0f, 9.0f, railway.inTunnel(player + Y_AXIS));
         const glm::vec3 light = glm::normalize(glm::mix(sunDirection, glm::vec3(0.10f, 1.0f, 0.15f), under));
-        shadow.draw(horse.getPos() + Y_AXIS * 1.25f, 2.3f, light, [this](const glm::mat4& view, const glm::mat4& proj){
+        shadow.draw(center + Y_AXIS * (both ? 1.25f : 0.9f), both ? 2.3f + 0.55f * apart : 1.5f, light, [this, both](const glm::mat4& view, const glm::mat4& proj){
             setViewAndShadows(horseShader, true);
             horseShader.setMatrix("view", view);
             horseShader.setMatrix("proj", proj);
-            horse.draw(horseShader);
+            if (both) horse.draw(horseShader);
+            gaucho.draw(horseShader);
         });
         return;
     }
@@ -313,6 +516,21 @@ void DynamicSystem::drawShadow(){
         s.setMatrix("proj", proj);
         if (sailing) boat.draw(s);
         else airplane.drawModel(s);
+    });
+}
+
+// A second one for the others around him. Nobody sees it from far away
+void DynamicSystem::drawCrowdShadow(){
+    const float radius = 24.0f;
+    const glm::vec3 center = isFlying() || isSailing() ? camera.position + camera.direction * 12.0f : glm::mix(getPlayerPos(), camera.position + camera.direction * 14.0f, 0.6f);
+    crowded = people.isAnybody(center, radius) || riders.isAnybody(center, radius);
+    if (!crowded) return;
+    crowdShadow.draw(center, radius, sunDirection, [&](const glm::mat4& view, const glm::mat4& proj){
+        setViewAndShadows(horseShader, true);
+        horseShader.setMatrix("view", view);
+        horseShader.setMatrix("proj", proj);
+        people.drawShadows(horseShader, center, radius);
+        riders.drawShadows(horseShader, center, radius);
     });
 }
 
@@ -367,11 +585,33 @@ void DynamicSystem::drawBoat(bool reflected){
 }
 
 void DynamicSystem::drawHorse(bool reflected){
-    if (!horse.isPlaced() || glm::distance(horse.getPos(), camera.position) > (reflected ? 90.0f : 400.0f)) return;
+    const bool seen = horse.isPlaced() && glm::distance(horse.getPos(), camera.position) < (reflected ? 90.0f : 400.0f);
+    if (!seen && !isOnFoot()) return;
     setViewAndShadows(horseShader, reflected);
-    horseShader.setFloat("sunlit", isSunlit(horse.getPos() + Y_AXIS * 1.5f));
-    railway.light(horseShader, horse.getPos() + Y_AXIS);
-    horse.draw(horseShader);
+    auto light = [this](glm::vec3 p){
+        horseShader.setFloat("sunlit", isSunlit(p + Y_AXIS * 1.5f));
+        railway.light(horseShader, p + Y_AXIS);
+    };
+    if (seen){
+        light(horse.getPos());
+        horse.draw(horseShader);
+    }
+    if (isOnFoot()){
+        light(gaucho.getPos());
+        gaucho.draw(horseShader);
+    }
+}
+
+void DynamicSystem::drawPeople(bool reflected){
+    setViewAndShadows(horseShader, reflected);
+    people.draw(horseShader, camera.getProj() * camera.getView(), camera.position, reflected, [this](const People::Person& p){
+        horseShader.setFloat("sunlit", p.sunlit);
+        railway.light(horseShader, p.body.position + Y_AXIS);
+    });
+    riders.draw(horseShader, horse, camera.position, reflected, [this](const Riders::Rider& r){
+        horseShader.setFloat("sunlit", r.sunlit);
+        railway.light(horseShader, r.horse->getPos() + Y_AXIS);
+    });
 }
 
 void DynamicSystem::drawTraffic(bool reflected){
@@ -429,6 +669,7 @@ void DynamicSystem::draw(FrameBuffer& fbo){
 
     // --- shadows
     drawShadow();
+    drawCrowdShadow();
     villages.update(camera.position);
     villageShadowShader.use();
     villages.drawShadows(villageShadowShader, sunDirection);
@@ -455,6 +696,7 @@ void DynamicSystem::draw(FrameBuffer& fbo){
         if (!reflected) drawGrass();
         drawBoat(reflected);
         drawHorse(reflected);
+        drawPeople(reflected);
         drawCrates(reflected);
         drawTraffic(reflected);
         drawRailway(reflected);
@@ -505,6 +747,8 @@ void DynamicSystem::addConfigParamsToImgui()
     ImGui::Checkbox("Birds", &birds.enabled);
     ImGui::Checkbox("Other Boats", &traffic.enabled);
     ImGui::Checkbox("Trains", &railway.enabled);
+    ImGui::Checkbox("People", &people.enabled);
+    ImGui::Checkbox("Other Riders", &riders.enabled);
     ImGui::Checkbox("Whales and Dolphins", &seaLife.enabled);
     ImGui::Checkbox("Villages", &villages.enabled);
     ImGui::Checkbox("Trees", &trees.enabled);

@@ -25,7 +25,44 @@ bool AudioManager::initOpenAL(){
         getInteger64 = (LPALCGETINTEGER64VSOFT)alcGetProcAddress(this->device, "alcGetInteger64vSOFT");
     if (alIsExtensionPresent("AL_SOFT_source_start_delay"))
         playAtTime = (LPALSOURCEPLAYATTIMESOFT)alGetProcAddress("alSourcePlayAtTimeSOFT");
+    if (alcIsExtensionPresent(this->device, "ALC_SOFT_reopen_device"))
+        reopenDevice = (LPALCREOPENDEVICESOFT)alcGetProcAddress(this->device, "alcReopenDeviceSOFT");
+    if (reopenDevice && alcIsExtensionPresent(nullptr, "ALC_SOFT_system_events")){
+        eventControl = (LPALCEVENTCONTROLSOFT)alcGetProcAddress(nullptr, "alcEventControlSOFT");
+        eventCallback = (LPALCEVENTCALLBACKSOFT)alcGetProcAddress(nullptr, "alcEventCallbackSOFT");
+        const ALCenum event = ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT;
+        if (eventControl && eventCallback){
+            eventCallback(deviceChanged, this);
+            eventControl(1, &event, ALC_TRUE);
+        }
+    }
     return true;
+}
+
+// It isn't allowed to open the device in here
+void ALC_APIENTRY AudioManager::deviceChanged(ALCenum event, ALCenum type, ALCdevice*, ALCsizei, const ALCchar*, void* self) ALC_API_NOEXCEPT17{
+    if (event == ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT && type == ALC_PLAYBACK_DEVICE_SOFT)
+        static_cast<AudioManager*>(self)->otherDevice = true;
+}
+
+void AudioManager::followDevice(){
+    const auto time = std::chrono::steady_clock::now();
+    if (!reopenDevice || time < nextCheck) return;
+    nextCheck = time + std::chrono::milliseconds(500);
+    ALCint connected = ALC_TRUE;
+    alcGetIntegerv(this->device, ALC_CONNECTED, 1, &connected);
+    if (!otherDevice.exchange(false) && connected) return;
+
+    if (!reopenDevice(this->device, nullptr, nullptr)){
+        otherDevice = true; // it isn't ready yet
+        return;
+    }
+    // everything stops when the old device is gone
+    for (const auto& [name, source] : loops){
+        ALint state;
+        alGetSourcei(*source, AL_SOURCE_STATE, &state);
+        if (state != AL_PLAYING) alSourcePlay(*source);
+    }
 }
 
 bool AudioManager::load(const std::string &filename, ALuint buffer){
@@ -134,6 +171,7 @@ void AudioManager::setLoop(const std::string &filename, float volume, float pitc
 }
 
 void AudioManager::update(){
+    if (this->isReady) followDevice();
     for (size_t i = 0; i < playing.size();){
         ALint state;
         alGetSourcei(playing[i], AL_SOURCE_STATE, &state);
@@ -167,6 +205,7 @@ void AudioManager::update(){
 }
 
 AudioManager::~AudioManager(){
+    if (eventCallback) eventCallback(nullptr, nullptr);
     for (ALuint source : playing) alDeleteSources(1, &source);
     for (const auto& [name, buffer] : buffers) if (buffer) alDeleteBuffers(1, &buffer);
     for (auto it = currentPlaying.begin(); it != currentPlaying.end(); ++it){

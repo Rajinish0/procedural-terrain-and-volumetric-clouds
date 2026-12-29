@@ -1,0 +1,24 @@
+The people in the villages
+--------------------------
+
+Bodies, faces, eyes, hair, the jacket with its trousers and the hat: made with the base mesh and the system
+assets of MakeHuman, public domain (CC0, https://creativecommons.org/publicdomain/zero/1.0/):
+https://github.com/makehumancommunity/makehuman and
+https://static.makehumancommunity.org/assets/assetpacks.html
+
+Clothes by MargaretToigo from the asset packs of the same page, also CC0:
+fisherman sweater, wool pants, long full skirt, ankle boots
+
+The knitted cap and the headscarf were made for this game.
+
+The movements are recordings of real people from the CMU Graphics Lab Motion Capture Database,
+http://mocap.cs.cmu.edu, free for all uses. The database was created with funding from NSF EIA-0196217.
+As BVH files from https://github.com/una-dinosauria/cmu-mocap (converted by Bruce Hahne):
+idle, talk : 40_12
+walk       : 07_01
+run        : 09_01
+
+The .mesh files are like models/horse/horse.mesh, see HorseModel::load. The first part is for close up, the
+second one is a simpler model for further away. NAME.jpg has the colors, wool and cloth are light grey there
+and get their color in the game. NAME_hair.jpg is white where the hair is. people.clips is like
+models/gaucho/gaucho.clips. One unit is one meter, they look towards -z.

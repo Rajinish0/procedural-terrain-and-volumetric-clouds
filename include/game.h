@@ -110,7 +110,7 @@ namespace game {
         float brightness = 1.0f, darkTime = 0.0f;
         void updateSwitching(float dt);
         DynamicSystem::Vehicle nextVehicle(int steps) const;
-        bool starting = false, rainKeyDown = false, winterKeyDown = false;
+        bool starting = false, rainKeyDown = false, winterKeyDown = false, climbKeyDown = false, whistleKeyDown = false, petKeyDown = false;
         std::set<std::string> loops; // the endless sounds that have been started
         float startTime = 0.0f;
         void updateStart(float dt);

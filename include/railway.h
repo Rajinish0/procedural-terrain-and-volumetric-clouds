@@ -64,6 +64,8 @@ public:
     // the same for a horse, that can be on a bridge or below it, and the train
     void findObstacles(glm::vec3 feet, float within, std::vector<Boat::Obstacle>& obstacles) const;
     bool isOnTrack(glm::vec3 feet) const;
+    // the platforms around, where somebody could wait
+    void findPlatforms(glm::vec2 p, float within, std::vector<RailwayModels::Platform>& platforms) const;
 
     // How many m that place is behind the entrance of a tunnel, 0 outside
     float inTunnel(glm::vec3 p) const;

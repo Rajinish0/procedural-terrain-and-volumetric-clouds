@@ -250,6 +250,12 @@ float Railway::platformAt(glm::vec2 p) const{
     return height;
 }
 
+void Railway::findPlatforms(glm::vec2 p, float within, std::vector<RailwayModels::Platform>& platforms) const{
+    if (enabled) for (const auto& [cell, entry] : entries)
+        for (const RailwayModels::Platform& platform : entry->platforms)
+            if (glm::distance(flat(platform.middle), p) < within) platforms.push_back(platform);
+}
+
 float Railway::heightAt(glm::vec2 p, float ground, float feet) const{
     const Place place = nearestTo(p, 16.0f);
     if (!place.entry) return ground;
