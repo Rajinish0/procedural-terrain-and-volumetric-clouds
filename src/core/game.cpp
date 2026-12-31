@@ -15,9 +15,16 @@ namespace game {
 			params->airplane.bindOnDrop(
 				std::bind(&Game::onDrop, this)
 			);
+			createMenu();
 		}
 
 	void Game::update(float dt){
+		if (GLFWwindow* window = glfwGetCurrentContext()) menu.readInput(window, dt);
+		if (params->audio){
+			params->audio->setVolume(volume * volume); // so it sounds evenly spread over the slider
+			params->audio->setPaused(menu.isOpen() && menu.getPage() != "Sound");
+		}
+		if (menu.isOpen()) return updatePaused(dt);
 		params->terrainSystem.update(dt);
 
 		if (GLFWwindow* window = glfwGetCurrentContext()){
@@ -49,6 +56,8 @@ namespace game {
 		updateStart(dt);
 		updateSwitching(dt);
 		updateWeather(dt);
+		sinceCrash += dt;
+		sinceBang += dt;
 		playSeaSounds();
 		updateStory();
 
@@ -72,6 +81,13 @@ namespace game {
 		mapReach += (reachOfMap() - mapReach) * (1.0f - std::exp(-2.5f * dt));
 
 		this->dropped = false;
+	}
+
+	// only what he can change in the menu
+	void Game::updatePaused(float dt){
+		params->terrainSystem.updatePaused(dt);
+		updateWeather(dt);
+		playRaceSounds();
 	}
 
 	void Game::load(const std::string& file){
@@ -195,10 +211,79 @@ namespace game {
 				play(("audio/saddle" + std::to_string(1 + std::rand() % 5) + ".wav").c_str(), hoof.position, 0.10f + 0.08f * hoof.volume, 0.9f + 0.2f * (float)std::rand() / RAND_MAX, 14.0f, delay + 0.05f);
 			}
 		}
+		playRaceSounds();
 		SeaLife::Sound sound;
 		while (world.seaLife.hear(sound)){
 			if (sound.kind == SeaLife::Sound::BLOW) play("audio/blow.wav", sound.position, 0.9f * sound.volume, 1.0f, 45.0f);
 			else play("audio/splash.wav", sound.position, sound.volume, sound.volume < 0.5f ? 1.7f : 0.8f, 45.0f); // small ones are higher
+		}
+	}
+
+	// the engine of the buggy, the nearest one of the others, and the gate
+	void Game::playRaceSounds(){
+		DynamicSystem& world = params->terrainSystem;
+		IAudioManager* audio = params->audio.get();
+		const float loud = starting ? 0.0f : brightness;
+		Buggy& own = world.buggy;
+		auto pitchOf = [](const Buggy& car){ return 0.70f + 1.15f * car.getRevs(); };
+		// two recordings of it: one without load, and one that roars while he is on the gas
+		const float engine = world.isDriving() ? loud * engineVolume * (0.20f + 0.16f * own.getRevs()) : 0.0f, load = glm::smoothstep(0.0f, 0.9f, own.getGas());
+		playLoop("audio/buggy.wav", engine * std::sqrt(1.0f - 0.85f * load), pitchOf(own));
+		playLoop("audio/buggy_load.wav", engine * 1.25f * std::sqrt(load), pitchOf(own));
+
+		const Buggy* nearest = nullptr;
+		float distance = 160.0f;
+		if (world.race.enabled && world.race.getCircuit()) for (const Race::Driver& d : world.race.getDrivers()){
+			const float far = glm::distance(d.car.getPos(), params->camera.position);
+			if (d.car.isPlaced() && far < distance){ distance = far; nearest = &d.car; }
+		}
+		float volume = 0.0f, pitch = 1.0f;
+		if (nearest){
+			volume = loud * engineVolume * (world.isFlying() ? 0.3f : 1.0f) * (0.13f + 0.15f * nearest->getRevs()) * glm::smoothstep(160.0f, 90.0f, distance) / (1.0f + distance * distance / (16.0f * 16.0f));
+			// higher while it comes closer
+			const glm::vec3 to = (params->camera.position - nearest->getPos()) / std::max(distance, 1.0f);
+			pitch = pitchOf(*nearest) * 0.96f * (1.0f + glm::clamp(glm::dot(nearest->getVelocity() - (world.isDriving() ? own.getVelocity() : glm::vec3(0.0f)), to) / 340.0f, -0.1f, 0.1f));
+		}
+		playLoop("audio/buggy_far.wav", volume, pitch);
+
+		auto play = [&](const char* file, glm::vec3 from, float volume, float pitch, float reach){
+			const float far = glm::distance(from, params->camera.position) / reach;
+			volume *= loud * (world.isFlying() ? 0.4f : 1.0f) / (1.0f + far * far);
+			if (audio && volume > 0.02f) audio->playOnce(file, volume, pitch);
+		};
+		const float vary = (float)std::rand() / RAND_MAX;
+		// one hit isn't heard twice, and never the same recording two times in a row. hard: 0..1
+		auto hit = [&](bool wood, glm::vec3 p, float hard){
+			if (sinceCrash < 0.16f) return;
+			sinceCrash = 0.0f;
+			static int before = 0;
+			before = (before + 1 + std::rand() % 2) % 3;
+			const std::string file = !wood && hard > 0.75f ? "audio/crash_hard.wav" : (wood ? "audio/crash_wood" : "audio/crash") + std::to_string(before + 1) + ".wav";
+			play(file.c_str(), p, 0.20f + 0.60f * hard, 0.90f + 0.18f * vary, 24.0f);
+		};
+		const float crash = own.takeCrash(), thump = own.takeThump(), bang = own.takeBang();
+		if (crash > 2.0f) hit(!world.isAtRock(own.getPos()), own.getPos(), std::min(crash / 11.0f, 1.0f));
+		else if (thump > 2.5f) hit(true, own.getPos(), std::min(thump / 16.0f, 0.6f));
+		auto pop = [&](glm::vec3 p, float strength, float volume){
+			play(("audio/bang" + std::to_string(1 + std::rand() % 3) + ".wav").c_str(), p, engineVolume * volume * (0.5f + 0.5f * strength), 0.88f + 0.28f * vary, 26.0f);
+		};
+		if (bang > 0.0f && world.isDriving()) pop(own.getExhaust(), bang, 0.42f);
+		Race::Sound s;
+		while (world.race.hear(s)){
+			if (s.kind == Race::Sound::LAMP) play("audio/bell.wav", s.position, 0.35f, 1.5f, 60.0f);
+			else if (s.kind == Race::Sound::GO) play("audio/bell.wav", s.position, 0.65f, 2.2f, 60.0f);
+			else if (s.kind == Race::Sound::LAP) play("audio/bell.wav", s.position, 0.35f, 1.5f, 60.0f);
+			else if (s.kind == Race::Sound::CRASH || s.kind == Race::Sound::TREE) hit(s.kind == Race::Sound::TREE, s.position, s.volume);
+			else if (s.kind == Race::Sound::BANG){
+				if (sinceBang < 0.10f) continue;
+				sinceBang = 0.0f;
+				pop(s.position, s.volume, 0.30f);
+			}
+			else {
+				play("audio/bell.wav", s.position, 0.9f, 1.0f, 60.0f);
+				flareStart = s.position + glm::vec3(0.0f, 2.0f, 0.0f);
+				flareTime = 0.0f;
+			}
 		}
 	}
 
@@ -269,9 +354,9 @@ namespace game {
 		lighting.flareColor = glm::vec3(0.16f, 1.0f, 0.30f) * 2.2f * flicker * glm::smoothstep(0.0f, 0.15f, t) * glm::smoothstep(12.0f, 9.0f, t);
 	}
 
-	// first the boat, then the horse, then the airplane
+	// first the boat, then the horse, the buggy and the airplane
 	DynamicSystem::Vehicle Game::nextVehicle(int steps) const{
-		static const DynamicSystem::Vehicle order[] = {DynamicSystem::BOAT, DynamicSystem::HORSE, DynamicSystem::AIRPLANE};
+		static const DynamicSystem::Vehicle order[] = {DynamicSystem::BOAT, DynamicSystem::HORSE, DynamicSystem::BUGGY, DynamicSystem::AIRPLANE};
 		int now = 0;
 		while (order[now] != params->terrainSystem.getVehicle()) ++now;
 		return order[(now + steps) % DynamicSystem::VEHICLES];
@@ -287,8 +372,10 @@ namespace game {
 			brightness = std::max(brightness - dt * 4.0f, 0.0f);
 			if (brightness > 0.0f) return;
 			// Or it takes the next one, when there is no pier or no land around
-			for (int i = 1; i < DynamicSystem::VEHICLES; ++i)
+			if (wantedVehicle != DynamicSystem::VEHICLES) world.setVehicle(wantedVehicle);
+			else for (int i = 1; i < DynamicSystem::VEHICLES; ++i)
 				if (world.setVehicle(nextVehicle(i))) break;
+			wantedVehicle = DynamicSystem::VEHICLES;
 			switching = ARRIVING;
 			darkTime = 0.0f;
 		}
@@ -300,7 +387,7 @@ namespace game {
 			if (brightness >= 1.0f) switching = NOT;
 		}
 
-		if (starting || world.isRiding()) params->airplane.setEngineSound(0.0f, 0.4f);
+		if (starting || world.isRiding() || world.isDriving()) params->airplane.setEngineSound(0.0f, 0.4f);
 		else if (world.isSailing()){ // a slow propeller sounds similar to the engine of a boat
 			const float power = std::fabs(world.boat.getEngine());
 			params->airplane.setEngineSound(0.25f + 0.35f * power, 0.40f + 0.22f * power);
@@ -338,9 +425,10 @@ namespace game {
 		lighting.strikePos = weather.getStrikePos();
 		if (sailing) params->terrainSystem.boat.addLights(lighting);
 		else if (params->terrainSystem.isFlying()) params->airplane.addLights(lighting);
+		else if (params->terrainSystem.isDriving()) params->terrainSystem.buggy.addLights(lighting);
 		params->terrainSystem.villages.addLights(lighting);
 		addFlare(lighting);
-		if (hasTarget && showTarget && !params->terrainSystem.isRiding()){
+		if (hasTarget && showTarget && !params->terrainSystem.isRiding() && !params->terrainSystem.isDriving()){
 			const glm::vec3 p = params->terrainSystem.getPlayerPos();
 			const float nearby = sailing ? 14.0f : 70.0f;
 			lighting.targetPos = pointer;
@@ -389,11 +477,13 @@ namespace game {
 
 		// at the bottom on the right
 		if (showMap) drawMap(proj, glm::vec2(width, height) - (MiniMap::RADIUS + 16.0f), night);
+		menu.draw(windowSize);
 	}
 
 	// the faster you are, the further you have to see
 	float Game::reachOfMap() const{
 		const DynamicSystem& world = params->terrainSystem;
+		if (world.isDriving()) return world.race.getState() == Race::RACING ? 400.0f : 300.0f;
 		return world.isFlying() ? 620.0f : world.isSailing() ? 360.0f : 240.0f;
 	}
 
@@ -434,14 +524,28 @@ namespace game {
 			map.box(Homestead::CABIN, {0.80f, 0.60f}, 5.0f, 6.0f, {0.24f, 0.14f, 0.08f, 1.0f}, 1.35f);
 		}
 
+		// --- the race tracks, and the others who race there
+		if (world.race.enabled) world.race.forEachCircuit([&](const Circuit& c){
+			if (glm::distance(player, glm::clamp(player, c.lo, c.hi)) > mapReach) return;
+			const size_t step = 3, n = c.points.size();
+			for (int pass = 0; pass < 2; ++pass) for (size_t i = 0; i < n; i += step){
+				const glm::vec2 a = flat(c.points[i].position), b = flat(c.points[i + step < n ? i + step : 0].position);
+				if (map.isOn(a, 20.0f)) map.line(a, b, pass ? 1.7f : 2.9f, pass ? glm::vec4(0.80f, 0.62f, 0.40f, 1.0f) : glm::vec4(0.25f, 0.16f, 0.09f, 1.0f));
+			}
+		});
+		if (world.race.enabled && world.race.getCircuit()) for (const Race::Driver& d : world.race.getDrivers()){
+			map.dot(flat(d.car.getPos()), 2.7f, {0.97f, 0.95f, 0.90f, 1.0f});
+			map.dot(flat(d.car.getPos()), 1.9f, glm::vec4(glm::sqrt(d.paint), 1.0f));
+		}
+
 		// --- who is on the way there
 		if (world.traffic.enabled) for (const Traffic::Ship& s : world.traffic.getShips())
 			map.box(s.position, s.bow(), s.length(), s.width(), {0.97f, 0.97f, 0.95f, 1.0f}, 2.0f);
 		if (world.railway.enabled) for (const Railway::Train& t : world.railway.getTrains()) for (int i = Railway::CARS - 1; i >= 0; --i)
 			if (t.cars[i].visible) map.box(flat(t.cars[i].position), flat(t.cars[i].forwards), 15.0f, 5.0f, i ? glm::vec4(0.45f, 0.13f, 0.11f, 1.0f) : glm::vec4(0.05f, 0.05f, 0.06f, 1.0f), 2.6f);
 
-		// on the horse you just ride around
-		const bool hasTarget = this->hasTarget && !world.isRiding();
+		// on land you just ride around
+		const bool hasTarget = this->hasTarget && !world.isRiding() && !world.isDriving();
 		if (hasTarget) for (glm::vec2 dot : route.dots(player, world.isFlying() ? 45.0f : 26.0f, mapReach))
 			if (glm::length(map.toMap(dot)) > 9.0f) map.dot(dot, 1.3f, {1.0f, 0.86f, 0.42f, 1.0f}); // the arrow is there
 
@@ -456,11 +560,18 @@ namespace game {
 			// he has to know the way when he leads a herd
 			if (isApart({Homestead::MEADOW.x, 0.0f, Homestead::MEADOW.y})) map.badge(Homestead::MEADOW, MiniMap::HOUSE, paper, ink, world.herds.isFollowed());
 		}
+		// the nearest race track, and the way back to it when he got lost
+		if (world.race.enabled && world.race.getCircuit() && !world.isSailing() && !world.isFlying()){
+			const glm::vec2 start = flat(world.race.getCircuit()->points[0].position);
+			if (isApart({start.x, 0.0f, start.y})) map.badge(start, MiniMap::FLAG, paper, ink, world.isDriving() && world.race.getState() != Race::RACING);
+		}
 		// the wild horses, or at least the direction to the nearest ones
 		std::vector<Herds::Sight> herds = world.herds.findAround(player, 1200.0f);
 		std::sort(herds.begin(), herds.end(), [&](const Herds::Sight& a, const Herds::Sight& b){ return glm::distance(a.position, player) > glm::distance(b.position, player); });
 		for (const Herds::Sight& h : herds) map.badge(h.position, MiniMap::HORSE_HEAD, h.tame ? gold : brown, h.tame ? ink : paper, &h == &herds.back());
 		if (world.isOnFoot() && isApart(world.horse.getPos())) map.badge(flat(world.horse.getPos()), MiniMap::HORSE_HEAD, paper, ink, true);
+		glm::vec2 back;
+		if (world.isDriving() && world.race.findWayBack(back)) map.target(back, 4.2f + 0.8f * std::sin((float)glfwGetTime() * 3.0f));
 		if (hasTarget) map.target(flat(pointer), 4.2f + 0.8f * std::sin((float)glfwGetTime() * 3.0f));
 		map.player(flat(world.getPlayerDirection()));
 
@@ -479,30 +590,60 @@ namespace game {
 		this->dropped = true;
 	}
 
-	void Game::addConfigParamsToImgui(){
-		float hours = clock.getHours();
-		char label[16];
-		std::snprintf(label, sizeof(label), "%02d:%02d", (int)hours, (int)(hours * 60.0f) % 60);
-		if (ImGui::SliderFloat("Time of Day", &hours, 0.0f, 23.99f, label))
-			clock.setHours(hours);
-		ImGui::Checkbox("Time Passes", &clock.running);
-		if (ImGui::Button(nextVehicle(1) == DynamicSystem::BOAT ? "Sail (B)" : nextVehicle(1) == DynamicSystem::HORSE ? "Ride (B)" : "Fly (B)")) switchVehicle();
-		float rain = weather.wanted;
-		if (ImGui::SliderFloat(Lighting::freezing(weather.winter) < 0.5f ? "Rain (R)###rain" : "Snow (R)###rain", &rain, 0.0f, 1.0f)) weather.set(rain);
-		float winter = weather.winter;
-		if (ImGui::SliderFloat("Winter (F)", &winter, 0.0f, 1.0f)) weather.setWinter(winter);
-		ImGui::Checkbox("Weather Changes", &weather.changing);
-		ImGui::Checkbox("Lightning", &weather.lightning);
-		ImGui::SliderFloat("Resolution", &resolution, 0.25f, 1.0f);
-		ImGui::SliderFloat("Fog", &fog, 0.0f, 3.0f);
-		ImGui::SliderFloat("Northern Lights", &aurora, 0.0f, 2.0f);
-		ImGui::Checkbox("Show Target Village", &showTarget);
-		ImGui::Checkbox("Map", &showMap);
-		ImGui::SliderFloat("Minutes per Day", &clock.minutesPerDay, 1.0f, 60.0f);
-		if (!params->terrainSystem.herds.getSettled().empty() && ImGui::Button("Let the Horses Go")){
-			params->terrainSystem.herds.release();
-			save();
-		}
+	void Game::createMenu(){
+		DynamicSystem& world = params->terrainSystem;
+		auto number = [](const char* format){ return [format](float v){ char text[32]; std::snprintf(text, sizeof(text), format, v); return std::string(text); }; };
+
+		Menu::Page& travel = menu.page("Travel");
+		const struct{ const char* name; DynamicSystem::Vehicle vehicle; } ways[] = {{"Boat", DynamicSystem::BOAT}, {"Horse", DynamicSystem::HORSE}, {"Buggy", DynamicSystem::BUGGY}, {"Airplane", DynamicSystem::AIRPLANE}};
+		for (const auto& w : ways) travel.button(w.name, [this, v = w.vehicle]{
+			menu.show(false);
+			if (params->terrainSystem.getVehicle() == v || switching != NOT || starting) return;
+			wantedVehicle = v;
+			switchVehicle();
+		}, [&world, v = w.vehicle]{ return world.getVehicle() == v; });
+		travel.button("Let the horses at home go", [this]{ params->terrainSystem.herds.release(); save(); });
+		travel.onlyWhen([&world]{ return !world.herds.getSettled().empty(); });
+
+		Menu::Page& sky = menu.page("Weather");
+		sky.slider("Time of day", 0.0f, 23.99f, [this]{ return clock.getHours(); }, [this](float v){ clock.setHours(v); }, [](float v){
+			char text[16];
+			std::snprintf(text, sizeof(text), "%02d:%02d", (int)v, (int)(v * 60.0f) % 60);
+			return std::string(text);
+		});
+		sky.toggle("Time passes", &clock.running);
+		sky.slider("Minutes per day", &clock.minutesPerDay, 1.0f, 60.0f, 0);
+		sky.slider("Rain or snow", 0.0f, 1.0f, [this]{ return weather.wanted; }, [this](float v){ weather.set(v); }, number("%.2f"));
+		sky.slider("Winter", 0.0f, 1.0f, [this]{ return weather.winter; }, [this](float v){ weather.setWinter(v); }, number("%.2f"));
+		sky.toggle("Weather changes", &weather.changing);
+		sky.toggle("Lightning", &weather.lightning);
+		sky.slider("Fog", &fog, 0.0f, 3.0f, 1);
+		sky.slider("Northern lights", &aurora, 0.0f, 2.0f, 1);
+
+		menu.page("World"); // the pages stay in this order
+		Menu::Page& picture = menu.page("Picture");
+		picture.slider("Resolution", 0.25f, 1.0f, [this]{ return resolution; }, [this](float v){ resolution = v; }, [](float v){ return std::to_string((int)(v * 100.0f + 0.5f)) + " %"; });
+		picture.toggle("Map", &showMap);
+		picture.toggle("Show where to go", &showTarget);
+		picture.line("Pictures per second", [this]{ return framesPerSecond ? std::to_string((int)(framesPerSecond() + 0.5f)) : std::string("-"); });
+		world.addSettings(menu);
+
+		Menu::Page& sound = menu.page("Sound");
+		auto percent = [](float v){ return std::to_string((int)(v * 100.0f + 0.5f)) + " %"; };
+		sound.slider("Everything", 0.0f, 1.0f, [this]{ return volume; }, [this](float v){ volume = v; }, percent);
+		sound.slider("Buggy engines", 0.0f, 1.5f, [this]{ return engineVolume; }, [this](float v){ engineVolume = v; }, percent);
+
+		params->airplane.addSettings(menu);
+		params->cloudSystem.addSettings(menu);
+
+		Menu::Page& keys = menu.page("Keys");
+		const char* const list[][2] = {{"W A S D", "sail, ride, walk, drive or fly"}, {"Up, Down", "nose of the airplane"}, {"Right mouse button", "look around"}, {"C", "look from the other side"}, {"B", "boat, horse, buggy, airplane"},
+			{"Space", "load, drop a package, handbrake"}, {"L", "lights"}, {"E", "get off the horse, or on"}, {"H", "whistle for the horse"}, {"P", "stroke a horse"}, {"G", "greet"}, {"Shift", "run"},
+			{"R", "rain or snow"}, {"F", "winter or summer"}, {"N", "night or the next day"}, {"M", "this menu"}, {"Esc", "leave the game"}};
+		for (const auto& k : list) keys.line(k[0], [text = std::string(k[1])]{ return text; });
+
+		menu.action("Continue", [this]{ menu.show(false); });
+		menu.action("Leave the game", []{ if (GLFWwindow* window = glfwGetCurrentContext()) glfwSetWindowShouldClose(window, GLFW_TRUE); });
 	}
 
 }

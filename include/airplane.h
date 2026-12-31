@@ -3,6 +3,7 @@
 
 #include <functional>
 #include <memory>
+#include "menu.h"
 #include "airplane_model.h"
 #include "camera.h"
 #include "chase_camera.h"
@@ -64,7 +65,7 @@ public:
     // 1 is as loud and as high as the recording
     void setEngineSound(float volume, float pitch);
 
-    void addConfigParamsToImgui();
+    void addSettings(Menu& menu);
 
     // Steers for the next update like the keyboard does, everything in [-1, 1].
     // Positive is nose up, left wing down, nose left and more throttle

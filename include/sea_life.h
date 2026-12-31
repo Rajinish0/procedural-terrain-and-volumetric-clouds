@@ -29,8 +29,8 @@ public:
         float heading, roll;
     };
     // SHEET: a piece of thrown up water that tears apart
-    // DUST: from the hooves of the horse
-    enum Water {DROP, MIST, SHEET, DUST};
+    // DUST: from the hooves of the horse. SMOKE and FLAME: from an exhaust
+    enum Water {DROP, MIST, SHEET, DUST, SMOKE, FLAME};
     struct Drop{
         glm::vec3 position; float size, alpha; glm::vec3 velocity;
         float t, water, seed; // t: 0..1, how much of its life is over
@@ -63,6 +63,11 @@ public:
     void spray(const Jet& jet);
     // a hoof in shallow water, or on dry sand
     void step(glm::vec3 p, glm::vec2 velocity, float strength, bool inWater);
+    // a cloud behind a wheel, it grows and hangs in the air for a while
+    void dust(glm::vec3 p, glm::vec2 velocity, float strength);
+    // a small puff out of an exhaust, and a flame that lasts until the next update. way: where the pipe points to
+    void smoke(glm::vec3 p, glm::vec3 velocity, float strength);
+    void flame(glm::vec3 p, glm::vec3 way, float strength);
     // somebody drinks there, and then the mouth is wet for a while (1 .. 0)
     void sip(glm::vec3 lips);
     void drip(glm::vec3 lips, float wet, float dt);

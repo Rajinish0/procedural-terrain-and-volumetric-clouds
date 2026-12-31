@@ -18,24 +18,6 @@
 #include "textrender.h"
 #include "window.h"
 
-#include "imgui.h"
-#include "imgui_impl_glfw.h"
-#include "imgui_impl_opengl3.h"
-
-static void startImgui(Window& window){
-	ImGui::CreateContext();
-	ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
-	ImGui::StyleColorsDark();
-	ImGui_ImplGlfw_InitForOpenGL(window.window, true);
-	ImGui_ImplOpenGL3_Init("#version 150");
-}
-
-static void stopImgui(){
-	ImGui_ImplOpenGL3_Shutdown();
-	ImGui_ImplGlfw_Shutdown();
-	ImGui::DestroyContext();
-}
-
 // Everything in here is gone before the window is closed
 static void run(Window& window){
 	ComputeShader cloudShader{"shaders/compute.glsl"};
@@ -74,8 +56,8 @@ static void run(Window& window){
 	game.startSailing(); // B changes to the airplane
 	game.clock.setHours(REngine::START_HOUR);
 
-	bool showConfig = true;
 	float lastTime = 0.0f, smoothTime = 0.0f;
+	game.framesPerSecond = [&smoothTime]{ return 1.0f / std::max(smoothTime, 1e-4f); };
 	std::function<void()> drawFrame = [&]{
 		const glm::ivec2 size = window.getSize();
 		if (size.x == 0 || size.y == 0) return; // minimized
@@ -87,28 +69,12 @@ static void run(Window& window){
 		lastTime = time;
 		smoothTime = dt * 0.1f + smoothTime * 0.9f;
 
-		ImGui_ImplOpenGL3_NewFrame();
-		ImGui_ImplGlfw_NewFrame();
-		ImGui::NewFrame();
-
 		glViewport(0, 0, size.x, size.y);
 		glClearColor(0.1f, 0.1f, 0.1f, 0.1f);
 		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 		game.update(smoothTime);
 		game.draw(textShader, screenShader);
 		audio->update();
-
-		if (showConfig){
-			ImGui::Begin("Config", &showConfig);
-			ImGui::Text("FPS: %f", 1.0f / dt);
-			airplane.addConfigParamsToImgui();
-			clouds.addConfigParamsToImgui();
-			world.addConfigParamsToImgui();
-			game.addConfigParamsToImgui();
-			ImGui::End();
-		}
-		ImGui::Render();
-		ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 		glfwSwapBuffers(window.window);
 	};
 
@@ -118,18 +84,18 @@ static void run(Window& window){
 		(*static_cast<std::function<void()>*>(glfwGetWindowUserPointer(w)))();
 	});
 
-	bool configKeyDown = false;
+	bool leaveKeyDown = false;
 	while (!window.shouldClose()){
 		if (window.getSize().x == 0) glfwWaitEventsTimeout(0.1);
 		drawFrame();
 		glfwPollEvents();
 
-		if (glfwGetKey(window.window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
-			glfwSetWindowShouldClose(window.window, true);
-		const bool pressed = glfwGetKey(window.window, GLFW_KEY_F1) == GLFW_PRESS &&
-							 glfwGetKey(window.window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS;
-		if (pressed && !configKeyDown) showConfig = !showConfig;
-		configKeyDown = pressed;
+		const bool pressed = glfwGetKey(window.window, GLFW_KEY_ESCAPE) == GLFW_PRESS;
+		if (pressed && !leaveKeyDown){
+			if (game.menu.isOpen()) game.menu.show(false);
+			else glfwSetWindowShouldClose(window.window, true);
+		}
+		leaveKeyDown = pressed;
 	}
 	glfwSetWindowRefreshCallback(window.window, nullptr);
 }
@@ -141,9 +107,7 @@ int main() {
 		std::cout << "Failed to initliaze GLAD" << std::endl;
 		return -1;
 	}
-	startImgui(window);
 	run(window);
-	stopImgui();
 	glfwTerminate();
 	return 0;
 }

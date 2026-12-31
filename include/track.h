@@ -44,6 +44,8 @@ struct Stretch{
     glm::vec2 lo = glm::vec2(1e9f), hi = glm::vec2(-1e9f); // around all of it
 
     static bool isLine(int row){ return ((row % ROWS) + ROWS) % ROWS == 0; }
+    // the village of a cell without the light on the ground, that takes the longest. Every one is only planned once
+    static std::shared_ptr<const Village> planOf(glm::ivec2 cell, float waterHeight);
     static Stop findStop(glm::ivec2 cell, float waterHeight);
     // From the stop of that cell to the one east of it. The row has to have a line
     static Stretch build(glm::ivec2 cell, float waterHeight);

@@ -24,25 +24,28 @@ Wild horses graze on the meadows. They run away from a gallop and from a low air
 
 They came here on a ship. It lies wrecked on the beach south of the pier where you start, and north of the village there is a fenced meadow with a cabin, the house on the map. Lead a herd through the gate and it stays there, also when you start the game the next time (that is saved in `savegame.txt`, next to the models the game loads).
 
+Press B once more for a buggy. When there is a race track nearby you stand in the last place behind the starting line, next to three other drivers. Stop there and the lamps on the gate count down, then it goes three times around. The board on the gate shows your place, the lamps next to it how many laps are left, and a green flare goes up when you finish. The flag on the map is the start of the nearest track, and you can also just drive wherever you like.
+
 The round map in the corner shows the land around you, with villages, rails, ships and trains. The yellow dots lead to the next village, the N shows where north is, and the horse heads show where wild horses live.
 
 ![A steam train crosses a bridge between two cliffs, the sun sets behind it](docs/train.jpg)
 
 | Key | |
 |---|---|
-| W, A, S, D | sail, ride, walk or fly |
+| W, A, S, D | sail, ride, walk, drive or fly |
 | Down, Up | nose of the seaplane up or down. W and Down take off from the water, S slows down to land on it |
-| B | change from the boat to the horse to the airplane |
+| B | change from the boat to the horse to the buggy to the airplane |
 | E | get off the horse, or on again when it is close |
 | H | whistle for the horse |
 | P | stroke your horse or a wild one that trusts you, or pat your horse from the saddle |
 | G | greet people and other riders |
 | Shift | run |
-| Space | load and unload at a pier, or drop a package from the airplane |
+| Space | load and unload at a pier, drop a package from the airplane, or the handbrake of the buggy |
 | R | start or stop the rain, or the snow in the winter |
 | F | winter or summer |
 | N | skip to the night or to the next day |
-| L | searchlight |
+| M | menu: travel, weather, what is in the world, picture, sound. The game waits as long as it is open |
+| L | searchlight, or the headlights of the buggy |
 
 ## Build Instructions
 
@@ -77,6 +80,8 @@ You might need to fiddle with the CMakeLists.txt to include the path to your pac
 
 ## Resources
 - Airplane model by Emmanuel Baranger (helijah), made for FlightGear: https://sketchfab.com/3d-models/aeroprakt-a22-foxbat-23496a87a16d417caeeae4e3fccda43d
+- Buggy model by Nick Slough (CC BY 3.0), with other tires: https://poly.pizza/m/eZ_13w7qZh7
+- Buggy engine sound by qubodup (CC BY 3.0), changed: https://opengameart.org/content/car-engine-loop-96khz-4s
 - Airdrop model: https://sketchfab.com/3d-models/air-drop-cb9c66dc52464a37a84d4ea737b5df2c
 - font: https://fontzone.net/font-details/ocr-a-extended
 - aircraft propeller sound (truncated): https://youtu.be/IQj6URITLgs

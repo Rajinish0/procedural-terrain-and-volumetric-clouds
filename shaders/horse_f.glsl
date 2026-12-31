@@ -82,8 +82,12 @@ void main(){
         }
         else if (layer == CLOTHES){
             if (dot(N, V) < 0.0) N = -N; // the poncho is thin
+            if (poncho.a > 1.5){ // the gaucho on foot: his poncho is a square in the picture
+                vec2 q = abs(mat2(0.561, 0.827, -0.827, 0.561) * (uv - vec2(0.7505, 0.1832)));
+                if (max(q.x, q.y) < 0.134) albedo = poncho.rgb * clamp(dot(albedo, vec3(0.3, 0.6, 0.1)) / 0.09, 0.2, 3.0);
+            }
             // the cloth from the shoulders to the knees, without the hands
-            if (poncho.a > 0.0 && local.y > 1.45 && local.y < 2.21 && min(distance(local, vec3(-0.145, 1.96, -0.50)), distance(local, vec3(0.140, 1.96, -0.50))) > 0.13)
+            else if (poncho.a > 0.0 && local.y > 1.45 && local.y < 2.21 && min(distance(local, vec3(-0.145, 1.96, -0.50)), distance(local, vec3(0.140, 1.96, -0.50))) > 0.13)
                 albedo = mix(albedo, poncho.rgb * clamp(dot(albedo, vec3(0.3, 0.6, 0.1)) / 0.09, 0.2, 3.0), poncho.a);
         }
         else if (layer == EYE){ albedo = vec3(0.010, 0.006, 0.004); gloss = 0.04; }

@@ -1,6 +1,5 @@
 #include "chase_camera.h"
 #include "engine_consts.h"
-#include "imgui.h"
 #include <glm/gtc/constants.hpp>
 #include <cmath>
 
@@ -15,7 +14,6 @@ void ChaseCamera::readMouse(GLFWwindow* window){
     bool pressed = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
     double x, y;
     if (pressed && !dragging){
-        if (ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse) return;
         // hidden and not stopped by the edge of the screen
         glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
         glfwGetCursorPos(window, &dragX, &dragY);

@@ -84,7 +84,8 @@ void SeaLife::update(float dt, glm::vec3 player, glm::vec2 velocity, bool sailin
         d.age += dt;
         const float t = d.t = d.age / d.life;
         if (d.water != DROP) d.velocity *= std::exp(-1.7f * dt); // the air stops it
-        if (d.water != MIST) d.velocity.y -= GRAVITY * dt;
+        if (d.water == SMOKE) d.velocity.y += 0.5f * dt; // it is warm
+        else if (d.water != MIST) d.velocity.y -= GRAVITY * dt;
         d.position += d.velocity * dt;
         d.size = d.start + d.growth * std::sqrt(t);
         d.alpha = glm::smoothstep(0.0f, 0.08f, t) * (1.0f - t) * d.dense;
@@ -406,6 +407,44 @@ void SeaLife::step(glm::vec3 p, glm::vec2 velocity, float strength, bool inWater
             d.life = random(0.7f, 1.5f);
             add(d, DUST, 0.26f * strength);
         }
+    }
+}
+
+void SeaLife::dust(glm::vec3 p, glm::vec2 velocity, float strength){
+    if ((int)drops.size() > MAX_DROPS * 2 / 3) return; // the water is more important
+    Drop d{};
+    d.position = p + glm::vec3(random(-0.15f, 0.15f), 0.05f, random(-0.15f, 0.15f));
+    d.velocity = glm::vec3(velocity.x * 0.22f + random(-0.7f, 0.7f), random(0.5f, 1.5f), velocity.y * 0.22f + random(-0.7f, 0.7f));
+    d.start = 0.28f;
+    d.growth = random(1.0f, 1.9f);
+    d.life = random(1.0f, 2.2f);
+    add(d, DUST, 0.95f * std::min(strength, 1.0f));
+}
+
+void SeaLife::smoke(glm::vec3 p, glm::vec3 velocity, float strength){
+    if ((int)drops.size() > MAX_DROPS * 2 / 3) return;
+    Drop d{};
+    d.position = p;
+    d.velocity = velocity + glm::vec3(random(-0.25f, 0.25f), random(0.0f, 0.35f), random(-0.25f, 0.25f));
+    d.start = 0.07f;
+    d.growth = random(0.45f, 0.85f);
+    d.life = random(0.7f, 1.4f);
+    add(d, SMOKE, 0.55f * std::min(strength, 1.0f));
+}
+
+void SeaLife::flame(glm::vec3 p, glm::vec3 way, float strength){
+    const float length = (0.35f + 0.95f * strength) * random(0.75f, 1.15f), bend = random(-0.12f, 0.12f);
+    const int count = 16;
+    for (int i = 0; i < count; ++i){
+        const float t = (float)i / (count - 1), wide = 0.02f + 0.05f * t;
+        Drop d{};
+        d.position = p + way * (length * t) + glm::vec3(random(-wide, wide) + bend * t * t, random(-wide, wide) + 0.12f * t * t, random(-wide, wide));
+        d.velocity = way;
+        d.size = (0.055f + 0.32f * t * (1.0f - t) * (1.0f - 0.6f * t)) * (0.7f + 0.5f * strength) * random(0.75f, 1.25f); // thickest before its middle
+        d.alpha = glm::mix(0.70f, 0.35f, t) * glm::smoothstep(0.0f, 0.25f, strength);
+        d.t = t; // the color
+        d.life = 1e-4f;
+        add(d, FLAME, 1.0f);
     }
 }
 

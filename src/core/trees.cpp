@@ -1,4 +1,5 @@
 #include "trees.h"
+#include "circuit.h"
 #include "homestead.h"
 #include "track.h"
 #include "endless_terrain.h"
@@ -49,6 +50,7 @@ Forest Forest::plant(glm::ivec2 cell, float water, const Village& village){
     std::vector<Tree> found[TILES * TILES][KINDS], roomy[TILES * TILES][KINDS];
     std::vector<glm::vec2> apart; // where the roomy ones are
     const auto tracks = Stretch::around(cell, 8.0f, water);
+    const auto circuit = Circuit::around(cell, 10.0f, water);
     for (int i = 0; i < 20000; ++i){
         const glm::vec2 local(random(0.0f, Village::CELL), random(0.0f, Village::CELL));
         const float dice = random(0, 1), size = random(0, 1), other = random(0, 1), color = random(0, 1), turn = random(0, 1);
@@ -90,8 +92,8 @@ Forest Forest::plant(glm::ivec2 cell, float water, const Village& village){
         tree.look = glm::u8vec4(byte(kind == SPRUCE ? 0.21f + 0.09f * other : 0.30f + 0.09f * turn), byte(color), byte(turn), byte(random(0, 1)));
         Village::measureHorizons(tree.position + Y_AXIS * tree.height * 0.6f, tree.horizons, 7.0f, 1.42f);
 
-        // nothing grows on the railway and the pasture, or into it
-        bool cut = !Homestead::isFree(p, 0.35f * tree.height);
+        // nothing grows on the railway, the race track and the pasture, or into it
+        bool cut = !Homestead::isFree(p, 0.35f * tree.height) || (circuit && circuit->distanceTo(p, 12.0f) < Circuit::HALF + 1.6f + 0.25f * tree.height);
         for (const auto& track : tracks){
             float above = 0.0f;
             const float d = track->distanceTo(p, &above);

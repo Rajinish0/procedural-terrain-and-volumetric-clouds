@@ -5,6 +5,7 @@
 #include "common.glsl"
 #include "village.glsl"
 #include "ground.glsl"
+#include "circuit.glsl"
 
 uniform mat4 view;
 uniform mat4 proj;
@@ -51,6 +52,9 @@ void main(){
     vec2 p = corner + r.xy * PATCH;
     float isTrack = length(track.zw);
     if (isTrack > 0.0 && abs(dot(p - track.xy, vec2(-track.w, track.z))) / isTrack < (isTrack > 1.5 ? 4.6 : 2.3 + 0.5 * r.w)) return;
+
+    int circuit;
+    if (toCircuit(p, circuit) < CIRCUIT_HALF - 0.6 + 1.5 * r.w * r.w) return;
 
     // --- the ground below
     vec2 uv = (p - chunkCenter) / SCALE * vec2(1.0, -1.0) + 0.5;

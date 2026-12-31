@@ -1,0 +1,10 @@
+The buggy
+---------
+
+"Buggy" by Nick Slough, https://poly.pizza/m/eZ_13w7qZh7
+Creative Commons Attribution 3.0 (CC BY 3.0), https://creativecommons.org/licenses/by/3.0/
+
+Changed for this game: other sizes and colors, a shorter exhaust, the wheels and the steering wheel are
+separate parts, and the tires were replaced by larger ones for mud. Those are made in race_models.cpp.
+
+buggy.mesh: see RaceModels::buildCar. One unit is one meter, it looks towards -z.

@@ -4,6 +4,7 @@
 #include "common.glsl"
 #include "village.glsl"
 #include "ground.glsl"
+#include "circuit.glsl"
 
 in vec2 heightCoord;
 in vec2 lightCoord;
@@ -162,6 +163,32 @@ void main(){
     if (winter > 0.0) gravel = mix(gravel, SNOW * vec3(0.70, 0.68, 0.66) * (0.88 + 0.24 * stones.r), 0.90 * snowCover(altitude)); // packed snow
     albedo = mix(albedo, gravel, trodden);
     light *= vec2(villageShadow(fragpos + N * 0.12), 1.0 - 0.60 * traces.g * traces.g);
+
+    // --- race tracks: dirt that many wheels have dug up, with some grass left at the edges
+    int circuit;
+    float toMiddle = toCircuit(p, circuit), dug = 0.0;
+    if (circuit >= 0){
+        dug = smoothstep(CIRCUIT_HALF + 0.7, CIRCUIT_HALF - 0.9, toMiddle + (fine.g - 0.5) * 2.4 + (blades.g - 0.5) * 0.9);
+        if (dug > 0.0){
+            vec4 clods = CLOSE_PICTURE(PEBBLES, p, 1.15, 0.09), lumps = CLOSE_PICTURE(ROCK, p.yx, 5.3, 0.45);
+            // the wheels leave streaks that follow the track
+            float across = toMiddle + (medium.g - 0.5) * 1.8, far = smoothstep(0.35, 0.10, widest);
+            float streaks = texture(noiseMap, vec2(across * 0.31, dot(p, vec2(0.0043, 0.0031)))).g * 0.6 + texture(noiseMap, vec2(across * 0.83, dot(p, vec2(0.0071, -0.0052)))).r * 0.4;
+            streaks = mix(0.5, streaks, far);
+            float ruts = 0.75 * smoothstep(0.60, 0.10, abs(across - 1.0)) + 0.45 * smoothstep(0.5, 0.1, abs(toMiddle - 2.7 + (fine.r - 0.5)));
+            vec3 mud = mix(vec3(0.190, 0.128, 0.078), vec3(0.325, 0.238, 0.152), clamp(medium.r * 0.6 + fine.g * 0.5 + streaks * 0.9 - 0.55, 0.0, 1.0));
+            clods = mix(PLAIN, clods, 0.30 + 0.55 * smoothstep(0.50, 0.75, fine.r)); // loose stones in some places
+            mud *= 2.0 * mix(0.5, clods.r, 0.85) * mix(1.0, 2.0 * lumps.r, 0.55);
+            mud *= 1.0 - 0.32 * clamp(ruts, 0.0, 1.0);
+            mud *= 1.0 - 0.35 * wet;
+            if (winter > 0.0) mud = mix(mud, SNOW * vec3(0.72, 0.70, 0.68) * (0.80 + 0.4 * clods.r), snowCover(altitude) * (0.80 - 0.45 * clamp(ruts, 0.0, 1.0)));
+            mud = mix(mud, vec3(0.62, 0.61, 0.58), 0.80 * circuitChalk(p, circuit, 0.5 * widest + 0.01) * smoothstep(0.25, 0.6, clods.r + 0.25));
+            albedo = mix(albedo, mud, dug);
+            stones = mix(stones, clods, dug);
+            trodden = max(trodden, dug);
+            snowy *= 1.0 - 0.8 * dug;
+        }
+    }
 
     albedo *= 1.0 - 0.30 * wet * (1.0 - snowy);
 

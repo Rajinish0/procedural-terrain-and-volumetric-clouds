@@ -31,6 +31,8 @@ public:
     void playOnce(const std::string &filename, float volume, float pitch, float delay = 0.0f) override;
     void update() override;
     void setLoop(const std::string &filename, float volume, float pitch) override;
+    void setVolume(float volume) override;
+    void setPaused(bool paused) override;
 
 private:
     ALCdevice* device = nullptr;
@@ -43,6 +45,9 @@ private:
     std::atomic<bool> otherDevice{false}; // set by a thread of OpenAL
     std::chrono::steady_clock::time_point nextCheck;
     LPALCREOPENDEVICESOFT reopenDevice = nullptr;
+    LPALCDEVICEPAUSESOFT pauseDevice = nullptr;
+    LPALCDEVICERESUMESOFT resumeDevice = nullptr;
+    bool paused = false;
     LPALCEVENTCONTROLSOFT eventControl = nullptr;
     LPALCEVENTCALLBACKSOFT eventCallback = nullptr;
     std::vector<_buf_source_loop> currentPlaying;

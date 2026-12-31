@@ -1,4 +1,5 @@
 #include "rocks.h"
+#include "circuit.h"
 #include "homestead.h"
 #include "track.h"
 #include "endless_terrain.h"
@@ -77,6 +78,7 @@ Boulders Boulders::scatter(glm::ivec2 cell, float water, const Village& village)
     std::vector<Rock> found[TILES * TILES];
 
     const auto tracks = Stretch::around(cell, 8.0f, water);
+    const auto circuit = Circuit::around(cell, 10.0f, water);
 
     // how deep they may lie in the water: boats must not run into them where they still float
     const float DEEPEST = Boat::DRAFT * 0.8f;
@@ -86,6 +88,7 @@ Boulders Boulders::scatter(glm::ivec2 cell, float water, const Village& village)
         const float ground = Village::height(p);
         if (ground < water - DEEPEST) return;
         const float house = village.toHouse(p);
+        if (circuit && circuit->distanceTo(p, 12.0f) < Circuit::HALF + 2.0f + size) return;
         if (!Homestead::isFree(p, size) || house < size + 2.5f || (house < 60.0f && (village.isPath(p + size) || village.isPath(p - size) || village.isPath(p)))) return;
         if (std::any_of(tracks.begin(), tracks.end(), [&](const auto& track){ return track->distanceTo(p) < size + 3.2f || track->distanceToStation(p) < size + 0.5f; })) return;
         Rock rock;

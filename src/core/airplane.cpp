@@ -1,5 +1,4 @@
 #include "airplane.h"
-#include "imgui.h"
 
 Airplane::Airplane(const AirplaneParameters &params)
     : RigidBody(1.0f, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::mat3(1.0f)*3.0f),
@@ -152,9 +151,10 @@ const std::vector<Packet> &Airplane::getPackets()
     return packets;
 }
 
-void Airplane::addConfigParamsToImgui(){
-    ImGui::Checkbox("Landing Light", &landingLight);
-    ImGui::SliderFloat("Camera Follow", &cameraFollow, 1.0f, 15.0f);
-    ImGui::SliderFloat("Camera Distance", &cameraDistance, 9.0f, 35.0f);
-    flight.addConfigParamsToImgui();
+void Airplane::addSettings(Menu& menu){
+    Menu::Page& page = menu.page("Airplane");
+    page.toggle("Landing light", &landingLight);
+    page.slider("Camera follows", &cameraFollow, 1.0f, 15.0f, 1);
+    page.slider("Camera distance", &cameraDistance, 9.0f, 35.0f, 1);
+    flight.addSettings(page);
 }

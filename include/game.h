@@ -3,12 +3,11 @@
 
 #include "airplane.h"
 #include "textrender.h"
+#include <functional>
 #include <memory>
 #include <set>
 #include <string>
-#include "imgui.h"
-#include "imgui_impl_glfw.h"
-#include "imgui_impl_opengl3.h"
+#include "menu.h"
 #include "g_types.h"
 #include "mini_map.h"
 #include "camera.h"
@@ -58,7 +57,9 @@ namespace game {
         // in pixels, not empty
         void setWindowSize(glm::ivec2 size);
 
-        void addConfigParamsToImgui();
+        // M opens it. The world stands still as long as it is open
+        Menu menu;
+        std::function<float()> framesPerSecond; // to show it, may be empty
 
         void onDrop();
 
@@ -108,6 +109,11 @@ namespace game {
         float brightness = 1.0f, darkTime = 0.0f;
         void updateSwitching(float dt);
         DynamicSystem::Vehicle nextVehicle(int steps) const;
+        DynamicSystem::Vehicle wantedVehicle = DynamicSystem::VEHICLES; // or the next one
+        void createMenu();
+        void updatePaused(float dt);
+        float volume = 1.0f, engineVolume = 1.0f; // engineVolume: of the buggies
+        float sinceCrash = 1.0f, sinceBang = 1.0f;
         bool starting = false, rainKeyDown = false, winterKeyDown = false, climbKeyDown = false, whistleKeyDown = false, petKeyDown = false;
         std::set<std::string> loops; // the endless sounds that have been started
         float startTime = 0.0f;
@@ -115,6 +121,7 @@ namespace game {
         void updateWeather(float dt);
         void playSeaSounds();
         void playLoop(const std::string& file, float volume, float pitch);
+        void playRaceSounds();
         float smoothBrightness() const { return glm::smoothstep(0.0f, 1.0f, brightness); }
 
         std::string saveFile; // empty: nothing is saved

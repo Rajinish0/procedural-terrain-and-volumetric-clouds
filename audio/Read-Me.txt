@@ -22,3 +22,12 @@ step_soft  : by BenDrain, https://freesound.org/people/BenDrain/sounds/487866/ (
 step_hard  : by BenDrain, https://freesound.org/people/BenDrain/sounds/488073/ (Footsteps_Gravel_Single and Footsteps_Pavement_Single)
 step_snow  : by SamuelGremaud, https://freesound.org/people/SamuelGremaud/sounds/411834/
 call       : the whistle, by randbsoundbites, https://freesound.org/people/randbsoundbites/sounds/844285/, with an echo
+
+The engines of the buggies, Creative Commons Attribution 3.0 (CC BY 3.0), https://creativecommons.org/licenses/by/3.0/
+buggy, buggy_load, buggy_far : "Car Engine Loop 96kHz, 4s" by qubodup, https://opengameart.org/content/car-engine-loop-96khz-4s
+             changed: other tones, buggy_load is distorted like under load, buggy_far is duller
+
+The buggies, public domain (CC0), several recordings in each file:
+bang       : by CeebFrack, https://freesound.org/s/105351/ and Pol, https://freesound.org/s/385935/
+crash, crash_wood : by rubberduck, https://opengameart.org/content/100-cc0-metal-and-wood-sfx
+crash_hard : the same and by qubodup, https://freesound.org/s/151624/

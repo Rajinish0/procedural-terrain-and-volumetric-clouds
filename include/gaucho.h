@@ -57,6 +57,9 @@ public:
 
     // the shader has to be in use, with its matrices set
     void draw(Shader& shader);
+    // The same model for somebody else, for the drivers of a race. Poncho: see Horse::Colors
+    void drawAs(Shader& shader, const glm::mat4& matrix, const std::vector<glm::mat4>& bones, glm::vec4 poncho);
+    GauchoPose newPose() const { return GauchoPose(data.bones, clips); }
 
     glm::vec3 getPos() const { return body.position; }
     glm::vec3 getDirection() const { return {std::sin(body.heading), 0.0f, -std::cos(body.heading)}; }
@@ -84,6 +87,7 @@ private:
 
     std::string directory;
     HorseModel::Data data;
+    std::vector<GauchoPose::Clip> clips;
     std::unique_ptr<HorseModel> model;
     GauchoPose pose;
     GauchoPose::Body body;

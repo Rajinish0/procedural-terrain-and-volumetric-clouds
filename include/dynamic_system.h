@@ -3,9 +3,11 @@
 
 #include <glm/glm.hpp>
 #include <vector>
+#include "menu.h"
 #include "airplane.h"
 #include "birds.h"
 #include "boat.h"
+#include "buggy.h"
 #include "camera.h"
 #include "deliveries.h"
 #include "endless_terrain.h"
@@ -19,6 +21,7 @@
 #include "ground.h"
 #include "horse.h"
 #include "lighting.h"
+#include "race.h"
 #include "railway.h"
 #include "rain.h"
 #include "rocks.h"
@@ -44,21 +47,27 @@ public:
     void draw(FrameBuffer& fbo);
     // on top of the finished picture, see Rain::draw
     void drawRain(GLuint depthTexture, float fade); // and the smoke of the trains
-    void addConfigParamsToImgui();
+    void addSettings(Menu& menu);
+    // instead of update, while the menu is open
+    void updatePaused(float dt);
+    // for the sound: is there a rock next to it, and not a tree
+    bool isAtRock(glm::vec3 p) const;
 
     void setLighting(const Lighting& lighting);
 
-    // The player is in the airplane, in the boat or on the horse, the others wait. Without a boat nearby
-    // it starts at the nearest pier, and the horse on the nearest land. False if there is none
-    enum Vehicle {AIRPLANE, BOAT, HORSE, VEHICLES};
+    // The player is in the airplane, in the boat, on the horse or in the buggy, the others wait. Without a boat nearby
+    // it starts at the nearest pier, the horse on the nearest land, and the buggy at the start of the nearest race
+    // track. False if there is none
+    enum Vehicle {AIRPLANE, BOAT, HORSE, BUGGY, VEHICLES};
     bool setVehicle(Vehicle next);
     Vehicle getVehicle() const { return vehicle; }
     bool isFlying() const { return vehicle == AIRPLANE; }
     bool isSailing() const { return vehicle == BOAT; }
     bool isRiding() const { return vehicle == HORSE; }
+    bool isDriving() const { return vehicle == BUGGY; }
     bool isOnFoot() const { return isRiding() && gaucho.isOnFoot(); } // he got off the horse
-    glm::vec3 getPlayerPos() const { return isOnFoot() ? gaucho.getPos() : isRiding() ? horse.getPos() : isSailing() ? boat.getPos() : airplane.getPos(); }
-    glm::vec3 getPlayerDirection() const { return isOnFoot() ? gaucho.getDirection() : isRiding() ? horse.getDirection() : isSailing() ? boat.getDirection() : airplane.getDirection(); }
+    glm::vec3 getPlayerPos() const { return isOnFoot() ? gaucho.getPos() : isRiding() ? horse.getPos() : isDriving() ? buggy.getPos() : isSailing() ? boat.getPos() : airplane.getPos(); }
+    glm::vec3 getPlayerDirection() const { return isOnFoot() ? gaucho.getDirection() : isRiding() ? horse.getDirection() : isDriving() ? buggy.getDirection() : isSailing() ? boat.getDirection() : airplane.getDirection(); }
 
     // off the horse, it stops first, and on again when it is close
     void climb();
@@ -89,6 +98,8 @@ public:
     Boat boat;
     Horse horse;
     Gaucho gaucho;
+    Buggy buggy;
+    Race race;
     Traffic traffic;
     Railway railway;
     People people;
@@ -121,6 +132,8 @@ private:
            grassShader{"shaders/grass_v.glsl", "shaders/grass_f.glsl"},
            boatShader{"shaders/boat_v.glsl", "shaders/boat_f.glsl"},
            horseShader{"shaders/horse_v.glsl", "shaders/horse_f.glsl"},
+           raceShader{"shaders/race_v.glsl", "shaders/race_f.glsl"},
+           raceShadowShader{"shaders/race_v.glsl", "shaders/depth_f.glsl"},
            railwayShader{"shaders/railway_v.glsl", "shaders/railway_f.glsl"},
            railwayShadowShader{"shaders/railway_v.glsl", "shaders/depth_f.glsl"},
            homesteadShader{"shaders/homestead_v.glsl", "shaders/homestead_f.glsl"},
@@ -143,6 +156,7 @@ private:
     bool wantsOff = false;              // he gets off as soon as the horse stands
     bool called = false;                // it is on the way to him
     const Horse* stroked = nullptr;     // one of the herds, otherwise it is his own
+    float dirtTime = 0.0f; // since the wheels have thrown something up
     float callTime = 0.0f, stuckTime = 0.0f, nearest = 0.0f;
     float waveStrength = 1.0f;
     float waveTime = 0.0f; // see Lighting::time
@@ -151,7 +165,7 @@ private:
     glm::vec3 cameraVelocity = glm::vec3(0.0f), lastCamera = glm::vec3(0.0f);
     std::vector<glm::vec2> ships;         // where the others are, for the animals
     std::vector<Deliveries::Pier> piers;  // around the player
-    bool drawNormals = false, lineMode = false;
+    bool drawNormals = false, lineMode = false; // for debugging
 
     float getWaves() const; // they are higher in a storm
     // the one that nobody flies is only there when it lies on the water
@@ -161,6 +175,11 @@ private:
     void steerBoat();
     void moveHorse(float dt);
     void moveGaucho(float dt);
+    void moveBuggy(float dt);
+    void findLiving(glm::vec3 p, float around, std::vector<Boat::Obstacle>& obstacles) const; // people and animals
+    void throwDirt(const Buggy& car, float dt);
+    void burnExhaust(const Buggy& car, float dt);
+    static constexpr float TO_RACE = 700.0f; // so far away the buggy still starts at a race track
     void movePeople(float dt);
     People::World worldOfPeople();
     Riders::World worldOfRiders();
@@ -192,6 +211,7 @@ private:
     void drawBoat(bool reflected);
     void drawHorse(bool reflected); // and the gaucho
     void drawPeople(bool reflected); // and the horses
+    void drawRace(bool reflected);   // and the buggy
     void drawCrowdShadow();
     void drawHomestead(bool reflected);
     void drawCrates(bool reflected);

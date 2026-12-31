@@ -1,5 +1,4 @@
 #include "flight_model.h"
-#include "imgui.h"
 
 void FlightModel::update(RigidBody& body, Floats& floats, const Controls& controls, glm::vec3 rudders, float dt){
     if (!realistic){
@@ -129,18 +128,19 @@ void FlightModel::flyRealistic(RigidBody& body, Floats& floats, const Controls& 
     floats.stayAfloat(body);
 }
 
-void FlightModel::addConfigParamsToImgui(){
-    ImGui::Checkbox("Realistic Flight", &realistic);
-    if (realistic){
-        ImGui::SliderFloat("Roll Rate", &aileronRate, 20.0f, 150.0f);
-        ImGui::SliderFloat("Pitch Rate", &elevatorRate, 10.0f, 60.0f);
-        return;
-    }
-    ImGui::SliderFloat("rollFactor", &rollFactor, 0.0f, 15.0f);
-    ImGui::SliderFloat("stabilizingRollFactor", &stabilizingRollFactor, 0.0f, 1.0f);
-    ImGui::SliderFloat("pitchSpeed", &pitchSpeed, 0.0f, 50.0f);
-    ImGui::SliderFloat("yawSpeed", &yawSpeed, 0.0f, 50.0f);
-    ImGui::SliderFloat("rollSpeed", &rollSpeed, 0.0f, 50.0f);
-    ImGui::SliderFloat("maxThrottle", &maxThrottle, 0.0f, 5000.0f);
-    ImGui::SliderFloat("inducedYawFactor", &inducedYawFactor, 0.0f, 0.5f);
+void FlightModel::addSettings(Menu::Page& page){
+    page.toggle("Realistic flight", &realistic);
+    auto add = [&](bool forRealistic, const char* name, float* value, float from, float to, int digits){
+        page.slider(name, value, from, to, digits);
+        page.onlyWhen([this, forRealistic]{ return realistic == forRealistic; });
+    };
+    add(true, "Roll rate", &aileronRate, 20.0f, 150.0f, 0);
+    add(true, "Pitch rate", &elevatorRate, 10.0f, 60.0f, 0);
+    add(false, "Roll factor", &rollFactor, 0.0f, 15.0f, 1);
+    add(false, "Roll stabilizer", &stabilizingRollFactor, 0.0f, 1.0f, 2);
+    add(false, "Pitch speed", &pitchSpeed, 0.0f, 50.0f, 1);
+    add(false, "Yaw speed", &yawSpeed, 0.0f, 50.0f, 1);
+    add(false, "Roll speed", &rollSpeed, 0.0f, 50.0f, 1);
+    add(false, "Most throttle", &maxThrottle, 0.0f, 5000.0f, 0);
+    add(false, "Yaw of a roll", &inducedYawFactor, 0.0f, 0.5f, 2);
 }

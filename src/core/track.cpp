@@ -1,10 +1,8 @@
 #include "track.h"
+#include "cell_cache.h"
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <cmath>
-#include <future>
-#include <map>
-#include <mutex>
 #include <queue>
 
 namespace {
@@ -21,45 +19,6 @@ namespace {
         float h = -1e9f;
         for (float x : {-WIDE, -0.5f * WIDE, 0.0f, 0.5f * WIDE, WIDE}) h = std::max(h, ground(p + right * x, 8));
         return h;
-    }
-
-    // the villages without the light on the ground, that takes the longest
-    template <typename T>
-    class Cache{
-    public:
-        template <typename Make>
-        T get(glm::ivec2 cell, Make make){
-            std::promise<T> promise;
-            std::shared_future<T> future;
-            bool mine = false;
-            {
-                std::lock_guard<std::mutex> lock(mutex);
-                auto it = entries.find({cell.x, cell.y});
-                if (it == entries.end()){
-                    if (entries.size() > 260) forget();
-                    it = entries.emplace(std::pair(cell.x, cell.y), Entry{promise.get_future().share(), 0}).first;
-                    mine = true;
-                }
-                it->second.used = ++counter;
-                future = it->second.value;
-            }
-            if (mine) promise.set_value(make());
-            return future.get();
-        }
-    private:
-        struct Entry{ std::shared_future<T> value; unsigned long long used; };
-        void forget(){ // the ones that nobody has asked for since long
-            for (auto it = entries.begin(); it != entries.end();)
-                it = it->second.used + 2000 < counter && it->second.value.wait_for(std::chrono::seconds(0)) == std::future_status::ready ? entries.erase(it) : std::next(it);
-        }
-        std::mutex mutex;
-        std::map<std::pair<int, int>, Entry> entries;
-        unsigned long long counter = 0;
-    };
-
-    std::shared_ptr<const Village> villageOf(glm::ivec2 cell, float water){
-        static Cache<std::shared_ptr<const Village>> cache;
-        return cache.get(cell, [&]{ return std::make_shared<const Village>(Village::generate(cell, water, true)); });
     }
 
     // sixteen directions on the grid, in order
@@ -186,8 +145,13 @@ namespace {
     }
 }
 
+std::shared_ptr<const Village> Stretch::planOf(glm::ivec2 cell, float water){
+    static CellCache<std::shared_ptr<const Village>> cache;
+    return cache.get(cell, [&]{ return std::make_shared<const Village>(Village::generate(cell, water, true)); });
+}
+
 Stop Stretch::findStop(glm::ivec2 cell, float water){
-    const std::shared_ptr<const Village> village = villageOf(cell, water);
+    const std::shared_ptr<const Village> village = planOf(cell, water);
     const vec2 corner = vec2(cell) * Village::CELL;
     const vec2 middle = village->exists ? vec2(village->center.x, village->center.z) : corner + 0.5f * Village::CELL;
     Stop stop;
@@ -243,7 +207,7 @@ Stretch Stretch::build(glm::ivec2 cell, float water){
     s.to = findStop(cell + glm::ivec2(1, 0), water);
     std::vector<std::shared_ptr<const Village>> villages;
     for (int i = 0; i < 2; ++i) for (int j = -1; j <= 1; ++j){
-        auto v = villageOf(cell + glm::ivec2(i, j), water);
+        auto v = planOf(cell + glm::ivec2(i, j), water);
         if (v->exists) villages.push_back(v);
     }
 
@@ -350,7 +314,7 @@ Stretch Stretch::build(glm::ivec2 cell, float water){
 }
 
 std::shared_ptr<const Stretch> Stretch::get(glm::ivec2 cell, float water){
-    static Cache<std::shared_ptr<const Stretch>> cache;
+    static CellCache<std::shared_ptr<const Stretch>> cache;
     return cache.get(cell, [&]{ return std::make_shared<const Stretch>(build(cell, water)); });
 }
 

@@ -25,6 +25,10 @@ bool AudioManager::initOpenAL(){
         getInteger64 = (LPALCGETINTEGER64VSOFT)alcGetProcAddress(this->device, "alcGetInteger64vSOFT");
     if (alIsExtensionPresent("AL_SOFT_source_start_delay"))
         playAtTime = (LPALSOURCEPLAYATTIMESOFT)alGetProcAddress("alSourcePlayAtTimeSOFT");
+    if (alcIsExtensionPresent(this->device, "ALC_SOFT_pause_device")){
+        pauseDevice = (LPALCDEVICEPAUSESOFT)alcGetProcAddress(this->device, "alcDevicePauseSOFT");
+        resumeDevice = (LPALCDEVICERESUMESOFT)alcGetProcAddress(this->device, "alcDeviceResumeSOFT");
+    }
     if (alcIsExtensionPresent(this->device, "ALC_SOFT_reopen_device"))
         reopenDevice = (LPALCREOPENDEVICESOFT)alcGetProcAddress(this->device, "alcReopenDeviceSOFT");
     if (reopenDevice && alcIsExtensionPresent(nullptr, "ALC_SOFT_system_events")){
@@ -168,6 +172,17 @@ void AudioManager::setLoop(const std::string &filename, float volume, float pitc
     if (it == loops.end()) return;
     alSourcef(*it->second, AL_GAIN, volume);
     alSourcef(*it->second, AL_PITCH, pitch);
+}
+
+void AudioManager::setVolume(float volume){
+    if (this->isReady) alListenerf(AL_GAIN, volume);
+}
+
+void AudioManager::setPaused(bool paused){
+    if (!this->isReady || !pauseDevice || !resumeDevice || paused == this->paused) return;
+    this->paused = paused;
+    if (paused) pauseDevice(this->device);
+    else resumeDevice(this->device);
 }
 
 void AudioManager::update(){

@@ -156,14 +156,15 @@ void CloudSystem::draw(Shader& shader){
 }
 
 
-void CloudSystem::addConfigParamsToImgui(){
-    ImGui::SliderFloat("Density Threshold", &densityThreshold, 0.0f, 1.0f);
-    ImGui::SliderFloat("Scale", &scale, 0.0f, 2.0f);
-    ImGui::SliderFloat("HG", &hg, 0.0f, 1.0f);
-    ImGui::SliderFloat("SIGMA", &sigma, 0.0f, 2.0f);
-    ImGui::SliderFloat("Higher Scale", &higherScale, 0.0f, 20.0f);
-    ImGui::SliderFloat("Weather Scale", &weatherScale, 0.0f, 1.0f);
-    ImGui::SliderFloat("Cloud Height", &cloudHeight, 20.0f, 300.0f);
+void CloudSystem::addSettings(Menu& menu){
+    Menu::Page& page = menu.page("Clouds");
+    page.slider("Threshold", &densityThreshold, 0.0f, 1.0f);
+    page.slider("Scale", &scale, 0.0f, 2.0f);
+    page.slider("Forward light", &hg, 0.0f, 1.0f);
+    page.slider("Absorption", &sigma, 0.0f, 2.0f);
+    page.slider("Detail scale", &higherScale, 0.0f, 20.0f, 1);
+    page.slider("Weather scale", &weatherScale, 0.0f, 1.0f);
+    page.slider("Height", &cloudHeight, 20.0f, 300.0f, 0);
 }
 
 void CloudSystem::generateNoise(){

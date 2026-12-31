@@ -16,9 +16,7 @@
 #include "vehicle_shadow.h"
 #include "weather.h"
 
-#include "imgui.h"
-#include "imgui_impl_glfw.h"
-#include "imgui_impl_opengl3.h"
+#include "menu.h"
 
 class CloudSystem{
 
@@ -54,7 +52,7 @@ public:
     float getCloudBottom() const { return cloudHeight - boundingRectDims.y / 2.0f; }
     float getCloudTop() const { return cloudHeight + boundingRectDims.y / 2.0f; }
 
-    void addConfigParamsToImgui();
+    void addSettings(Menu& menu);
 
 private:
     GLuint compT = 0, cloudT = 0, cloudDistT = 0, fogT = 0;

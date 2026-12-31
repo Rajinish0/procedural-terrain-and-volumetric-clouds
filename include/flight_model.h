@@ -2,6 +2,7 @@
 #define FLIGHT_MODEL_H
 
 #include <glm/glm.hpp>
+#include "menu.h"
 #include "engine_consts.h"
 #include "floats.h"
 #include "rigid_body.h"
@@ -42,7 +43,7 @@ public:
     float getPower(const Controls& controls) const { return realistic ? engine : 0.5f + controls.throttle * 5.0f; }
     bool isStalling() const { return stall > 0.3f; }
 
-    void addConfigParamsToImgui();
+    void addSettings(Menu::Page& page);
 
 private:
     void flyOriginal(RigidBody& body, Floats& floats, const Controls& controls, glm::vec3 rudders, float dt);

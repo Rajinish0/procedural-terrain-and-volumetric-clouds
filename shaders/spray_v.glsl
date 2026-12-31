@@ -39,7 +39,7 @@ void main(){
         alpha *= aDrop.w / size.x;
         size.y = size.x + 0.0045 * fast;
     }
-    else if (water > 1.5) size.y *= 1.35;
+    else if (water > 1.5 && water < 3.5) size.y *= 1.35;
     vec3 corner = vec3(along * at.y * size.y + vec2(along.y, -along.x) * at.x * size.x, 0.0);
     p.xyz += corner;
     world = aDrop.xyz + transpose(mat3(view)) * corner;

@@ -6,7 +6,7 @@
 
 Gaucho::Gaucho(const std::string& directory, float waterHeight, std::function<float(glm::vec2)> ground)
     :directory(directory), data(HorseModel::load(directory + "/gaucho.mesh")),
-     pose(data.bones, GauchoPose::load(directory + "/gaucho.clips", data.bones.size())), waterHeight(waterHeight), ground(ground) {}
+     clips(GauchoPose::load(directory + "/gaucho.clips", data.bones.size())), pose(data.bones, clips), waterHeight(waterHeight), ground(ground) {}
 
 glm::vec2 Gaucho::slopeAt(glm::vec2 p) const{
     const float r = 0.5f;
@@ -317,8 +317,12 @@ void Gaucho::moveCamera(Camera& camera, GLFWwindow* window, float dt, const std:
 }
 
 void Gaucho::draw(Shader& shader){
-    if (state == RIDING || data.indices.empty()) return;
+    if (state != RIDING) drawAs(shader, GauchoPose::getModel(body), pose.getMatrices(), glm::vec4(0.0f));
+}
+
+void Gaucho::drawAs(Shader& shader, const glm::mat4& matrix, const std::vector<glm::mat4>& bones, glm::vec4 poncho){
+    if (data.indices.empty()) return;
     if (!model) model = std::make_unique<HorseModel>(directory, data, std::vector<std::string>{"gaucho.jpg"}, std::vector<std::string>{});
-    shader.setVec4("poncho", glm::vec4(0.0f));
-    model->draw(shader, GauchoPose::getModel(body), pose.getMatrices(), glm::vec3(0.0f), HorseModel::ALL);
+    shader.setVec4("poncho", poncho);
+    model->draw(shader, matrix, bones, glm::vec3(0.0f), HorseModel::ALL);
 }

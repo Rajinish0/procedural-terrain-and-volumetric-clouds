@@ -15,6 +15,10 @@ public:
     virtual void playOnce(const std::string &filename, float volume, float pitch, float delay = 0.0f) { play2D(filename); }
     // changes a sound that is playing in a loop, 1 is as recorded
     virtual void setLoop(const std::string &filename, float volume, float pitch) {}
+    // of everything, 0..1
+    virtual void setVolume(float volume) {}
+    // everything stops where it is, and goes on later
+    virtual void setPaused(bool paused) {}
 };
 
 #endif;
