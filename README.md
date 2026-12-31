@@ -12,13 +12,17 @@ You start in a boat and carry packages from village to village, by day, in the m
 
 Press B to get on a horse and ride over the land, from a walk to a gallop:
 
-![The horse at a gallop in the evening, between the trees in the morning, along the beach, and in front of a church](docs/horse.jpg)
+![The horse at a gallop in the evening, a wild herd on the shore, the horse along the beach, and in front of a church](docs/horse.jpg)
 
 Stop in shallow water and the horse drinks. A railway runs through the islands from west to east, over bridges and through tunnels, and a steam train stops at the villages. It brakes when you stand on the rails.
 
 Press E to get off the horse and walk around on foot. Whistle with H and it comes to you, wherever you left it, and P strokes its neck.
 
 People live in the villages: they walk from door to door, talk to each other, look at the water from the piers, wait for the train, and go home at night or when it rains. Other riders travel through the land. Greet them with G and they wave back.
+
+Wild horses graze on the meadows. They run away from a gallop and from a low airplane, but when you come slowly, get off your horse and wait, the lead horse walks up to you. Stroke its neck with P and the whole herd follows you, over bridges and through tunnels.
+
+The round map in the corner shows the land around you, with villages, rails, ships and trains. The yellow dots lead to the next village, the N shows where north is, and the horse heads show where wild horses live.
 
 ![A steam train crosses a bridge between two cliffs, the sun sets behind it](docs/train.jpg)
 
@@ -29,7 +33,7 @@ People live in the villages: they walk from door to door, talk to each other, lo
 | B | change from the boat to the horse to the airplane |
 | E | get off the horse, or on again when it is close |
 | H | whistle for the horse |
-| P | stroke the horse, or pat it from the saddle |
+| P | stroke your horse or a wild one that trusts you, or pat your horse from the saddle |
 | G | greet people and other riders |
 | Shift | run |
 | Space | load and unload at a pier, or drop a package from the airplane |

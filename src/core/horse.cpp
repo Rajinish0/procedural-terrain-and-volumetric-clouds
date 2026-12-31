@@ -2,11 +2,36 @@
 #include "engine_consts.h"
 #include "waves.h"
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
 
 Horse::Horse(const std::string& directory, float waterHeight, std::function<float(glm::vec2)> ground)
     :directory(directory), data(HorseModel::share(directory + "/horse.mesh")), pose(data->bones), waterHeight(waterHeight), ground(ground) {}
+
+HorsePose::Body Horse::own(HorsePose::Body b) const{
+    b.position /= size;
+    b.speed /= size;
+    b.water /= size;
+    b.calm /= size;
+    return b;
+}
+
+bool Horse::stepped(HorsePose::Step& step){
+    if (!pose.stepped(step)) return false;
+    step.position *= size;
+    step.strength *= size;
+    return true;
+}
+
+const std::vector<Horse::Colors>& Horse::coats(){
+    static const std::vector<Colors> all = {
+        {{0.040f, 0.036f, 0.034f, 1.0f}, {0.35f, 0.33f, 0.33f, 1.0f}}, {{0.085f, 0.050f, 0.030f, 1.0f}, {0.30f, 0.25f, 0.22f, 1.0f}},
+        {{0.36f, 0.35f, 0.34f, 1.0f}, {4.5f, 6.0f, 7.5f, 1.0f}}, {{0.38f, 0.235f, 0.105f, 1.0f}, {6.5f, 8.0f, 8.5f, 1.0f}}, {},
+        // chestnut, dun with a dark mane, nearly white
+        {{0.145f, 0.070f, 0.036f, 1.0f}, {1.9f, 1.7f, 1.5f, 1.0f}}, {{0.27f, 0.185f, 0.105f, 1.0f}, {0.45f, 0.42f, 0.42f, 1.0f}}, {{0.60f, 0.58f, 0.54f, 1.0f}, {7.5f, 10.5f, 13.5f, 1.0f}}};
+    return all;
+}
 
 glm::vec2 Horse::slopeAt(glm::vec2 p) const{
     const float r = 0.9f;
@@ -27,7 +52,7 @@ void Horse::place(glm::vec2 p, float degrees){
     body.petted = petted;
     gas = wheel = wading = 0.0f;
     placed = true;
-    pose.place(body, ground);
+    pose.place(own(body), [this](glm::vec2 q){ return groundOf(q); });
     chase.reset();
 }
 
@@ -44,6 +69,8 @@ void Horse::update(float dt){
     body.rider = ridden;
     body.alert = ridden || alert;
     body.petted = petted;
+    body.watch = watch;
+    body.wary = wary;
     const int steps = (int)std::ceil(dt * 60.0f - 1e-3f);
     for (int i = 0; i < steps; ++i) step(dt / steps);
     gas = wheel = 0.0f;
@@ -99,11 +126,11 @@ void Horse::step(float dt){
     const glm::vec2 front = p + ahead * (0.9f + 0.10f * std::fabs(body.speed));
     const float uphill = glm::dot(slopeAt(front), ahead);
     wading = std::max(waterHeight - ground(p), 0.0f);
-    float fastest = MAX_SPEED * glm::clamp(1.0f - 1.15f * std::max(uphill - 0.12f, 0.0f) - 0.55f * std::max(-uphill - 0.30f, 0.0f), 0.14f, 1.0f);
+    float fastest = MAX_SPEED * swiftness * glm::clamp(1.0f - 1.15f * std::max(uphill - 0.12f, 0.0f) - 0.55f * std::max(-uphill - 0.30f, 0.0f), 0.14f, 1.0f);
     fastest *= glm::mix(1.0f, 0.14f, glm::smoothstep(0.10f, 0.75f, wading));
 
     // --- the longer you hold the key, the faster it gets
-    if (gas > 0.0f) body.speed += gas * glm::mix(2.6f, 1.5f, glm::smoothstep(1.0f, 7.0f, body.speed)) * dt;
+    if (gas > 0.0f) body.speed += gas * agility * glm::mix(2.6f, 1.5f, glm::smoothstep(1.0f, 7.0f, body.speed)) * dt;
     else if (gas < 0.0f) body.speed = body.speed > 0.0f ? std::max(body.speed + gas * 6.5f * dt, 0.0f) : std::max(body.speed + gas * 1.5f * dt, -1.0f);
     else if (body.speed > 0.0f) body.speed = std::max(body.speed - (0.7f + 0.10f * body.speed) * dt, 0.0f);
     else body.speed = std::min(body.speed + 2.0f * dt, 0.0f);
@@ -111,7 +138,7 @@ void Horse::step(float dt){
 
     // --- it turns on the spot, and in the gallop only in wide curves
     const float side = std::fabs(wheel) > 0.1f ? wheel : avoid();
-    const float sharpest = std::min(1.25f, 7.0f / std::max(std::fabs(body.speed), 0.1f));
+    const float sharpest = agility * std::min(1.25f, 7.0f / std::max(std::fabs(body.speed), 0.1f));
     body.turn += (side * sharpest - body.turn) * approach(5.0f);
     body.heading = std::remainder(body.heading + body.turn * dt, glm::two_pi<float>());
 
@@ -151,7 +178,7 @@ void Horse::step(float dt){
     waveTime += dt; // the steps are smaller than the frames
     body.water = waterHeight + Waves::height(p + now * 1.75f, waveTime, waveStrength);
     body.calm = waterHeight;
-    pose.update(dt, body, ground);
+    pose.update(dt, own(body), [this](glm::vec2 q){ return groundOf(q); });
 }
 
 void Horse::collide(){
@@ -191,11 +218,16 @@ void Horse::moveCamera(Camera& camera, GLFWwindow* window, float dt){
     camera.position.y = std::max(camera.position.y, height + 0.7f);
 }
 
-void Horse::draw(Shader& shader){
-    if (!placed) return;
+void Horse::loadModel(){
     if (!model) model = std::make_shared<HorseModel>(directory, *data);
+}
+
+void Horse::draw(Shader& shader, int detail){
+    if (!placed) return;
+    loadModel();
     shader.setVec4("coat", colors.coat);
     shader.setVec4("mane", colors.mane);
     shader.setVec4("poncho", colors.poncho);
-    model->draw(shader, HorsePose::getModel(body), pose.getMatrices(), pose.getHair(), body.rider ? HorseModel::ALL : HorseModel::FIRST);
+    model->draw(shader, glm::scale(glm::mat4(1.0f), glm::vec3(size)) * HorsePose::getModel(own(body)), pose.getMatrices(), pose.getHair(),
+                !saddled ? (HorseModel::Part)(HorseModel::BARE + glm::clamp(detail, 0, HorseModel::DETAILS - 1)) : body.rider ? HorseModel::ALL : HorseModel::FIRST);
 }

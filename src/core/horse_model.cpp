@@ -1,9 +1,12 @@
 #include "horse_model.h"
 #include "stb_image.h"
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <array>
+#include <cmath>
 #include <map>
 
 HorseModel::Data HorseModel::load(const std::string& path){
@@ -46,6 +49,28 @@ std::shared_ptr<const HorseModel::Data> HorseModel::share(const std::string& pat
     return data;
 }
 
+std::vector<uint16_t> HorseModel::bare(const Data& data, int detail){
+    enum {COAT, HAIR, CLOTHES, EYE};
+    std::vector<uint16_t> triangles;
+    // all corners in the same small cube become one, then many triangles are nothing any more
+    const float cube = detail == 1 ? 0.05f : 0.12f;
+    std::map<std::array<int, 6>, uint16_t> corners;
+    auto corner = [&](uint16_t i){
+        if (detail <= 0) return i;
+        const Vertex& v = data.vertices[i];
+        const glm::ivec3 c(glm::floor(v.position / cube));
+        const glm::ivec2 u(glm::floor(v.uv * (detail == 1 ? 4.0f : 2.0f))); // but not from different parts of the picture
+        return corners.emplace(std::array<int, 6>{c.x, c.y, c.z, (int)v.layer, u.x, u.y}, i).first->second;
+    };
+    for (int i = 0; i + 2 < data.horse; i += 3){
+        const int layer = (int)(data.vertices[data.indices[i]].layer + 0.5f);
+        if ((layer != COAT && layer != HAIR && layer != EYE) || (layer == EYE && detail > 1)) continue;
+        const uint16_t a = corner(data.indices[i]), b = corner(data.indices[i + 1]), c = corner(data.indices[i + 2]);
+        if (a != b && b != c && c != a) triangles.insert(triangles.end(), {a, b, c});
+    }
+    return triangles;
+}
+
 // all of them have the same size
 static GLuint loadLayers(const std::string& directory, const std::vector<std::string>& files, GLenum format){
     GLuint texture;
@@ -84,7 +109,6 @@ HorseModel::HorseModel(const std::string& directory, const Data& data, const std
     glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
     glBufferData(GL_ARRAY_BUFFER, data.vertices.size() * sizeof(Vertex), data.vertices.data(), GL_STATIC_DRAW);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[1]);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, data.indices.size() * sizeof(uint16_t), data.indices.data(), GL_STATIC_DRAW);
     auto attribute = [](int i, int n, size_t offset){
         glEnableVertexAttribArray(i);
         glVertexAttribPointer(i, n, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offset);
@@ -97,6 +121,16 @@ HorseModel::HorseModel(const std::string& directory, const Data& data, const std
     glVertexAttribIPointer(4, 4, GL_UNSIGNED_BYTE, sizeof(Vertex), (void*)offsetof(Vertex, bones));
     glEnableVertexAttribArray(5);
     glVertexAttribPointer(5, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex), (void*)offsetof(Vertex, weights));
+    // only the horse has eyes of its own
+    std::vector<uint16_t> indices = data.indices;
+    if (std::any_of(data.vertices.begin(), data.vertices.end(), [](const Vertex& v){ return v.layer == 3.0f; }))
+        for (int i = 0; i < DETAILS; ++i){
+            const std::vector<uint16_t> more = bare(data, i);
+            bareFirst[i] = (int)indices.size();
+            indices.insert(indices.end(), more.begin(), more.end());
+            bareFirst[i + 1] = (int)indices.size();
+        }
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(uint16_t), indices.data(), GL_STATIC_DRAW);
     glBindVertexArray(0);
 
     colors  = loadLayers(directory, pictures, GL_COMPRESSED_SRGB);
@@ -122,7 +156,8 @@ void HorseModel::draw(Shader& shader, const glm::mat4& model, const std::vector<
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D_ARRAY, colors);
     glBindVertexArray(VAO);
-    const int from = part == SECOND ? horse : 0, to = part == FIRST ? horse : all;
+    const int from = part >= BARE ? bareFirst[part - BARE] : part == SECOND ? horse : 0,
+              to = part >= BARE ? bareFirst[part - BARE + 1] : part == FIRST ? horse : all;
     glDrawElements(GL_TRIANGLES, to - from, GL_UNSIGNED_SHORT, (void*)(from * sizeof(uint16_t)));
     glBindVertexArray(0);
     glBindTexture(GL_TEXTURE_2D_ARRAY, 0);

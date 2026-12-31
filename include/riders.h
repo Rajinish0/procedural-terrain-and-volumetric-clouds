@@ -41,8 +41,8 @@ public:
     // wanted: how many of them travel now. view: where the camera looks, they don't appear in front of it
     void update(float dt, const People::Player& player, glm::vec2 view, int wanted);
 
-    void draw(Shader& shader, const Horse& model, glm::vec3 camera, bool reflected, const std::function<void(const Rider&)>& light);
-    void drawShadows(Shader& shader, glm::vec3 center, float radius);
+    void draw(Shader& shader, Horse& model, glm::vec3 camera, bool reflected, const std::function<void(const Rider&)>& light);
+    void drawShadows(Shader& shader, Horse& model, glm::vec3 center, float radius);
     bool isAnybody(glm::vec3 center, float radius) const;
 
     void findObstacles(glm::vec2 p, float within, std::vector<Boat::Obstacle>& obstacles) const;

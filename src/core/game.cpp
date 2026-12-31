@@ -10,22 +10,11 @@ namespace game {
 	Game::Game(std::shared_ptr<GameParameters> params)
 		:params(params), 
 		 route([water = params->terrainSystem.waterHeight](glm::vec2 p){ return water - Village::height(p, 6); }, Boat::DRAFT + 0.35f),
-		 arrowSprite(params->arrowTexture),
-		 circleSprite(params->circleTexture), targetSprite(params->targetTexture), routeSprite(params->targetTexture)
+		 map(params->terrainSystem.waterHeight)
 		{
 			params->airplane.bindOnDrop(
 				std::bind(&Game::onDrop, this)
 			);
-
-			arrowSprite.setSize(30.0f);
-			//should be set in the way s.t the arrow is pointing to the right
-			arrowSprite.setRotation(glm::radians(180.0f));
-
-			circleSprite.setSize(100.0f);
-
-			targetSprite.setSize(10.0f);
-			targetSprite.setPulsating(true);
-			routeSprite.setSize(3.0f);
 		}
 
 	void Game::update(float dt){
@@ -78,6 +67,8 @@ namespace game {
 		if (!hasTarget) findTarget();
 		updatePointer();
 		updateRoute();
+		if (showMap) map.update(p);
+		mapReach += (reachOfMap() - mapReach) * (1.0f - std::exp(-2.5f * dt));
 
 		this->dropped = false;
 	}
@@ -176,10 +167,10 @@ namespace game {
 			const float pitch = (hoof.ground == DynamicSystem::HoofSound::WATER ? 0.92f : 0.94f) + 0.12f * (float)std::rand() / RAND_MAX;
 			// All of them come a little later than they are seen, but exactly in the rhythm of the legs and not in the one of the pictures
 			const float delay = std::max(0.06f - hoof.ago, 0.001f);
-			play(file.c_str(), hoof.position, 0.18f + 0.47f * hoof.volume, pitch, 14.0f, delay);
+			play(file.c_str(), hoof.position, (hoof.saddle ? 1.0f : 0.6f) * (0.18f + 0.47f * hoof.volume), pitch, 14.0f, delay);
 			// the leather of the saddle
 			static int quiet = 0;
-			if (--quiet < 0){
+			if (hoof.saddle && --quiet < 0){
 				quiet = 2 + std::rand() % 5;
 				play(("audio/saddle" + std::to_string(1 + std::rand() % 5) + ".wav").c_str(), hoof.position, 0.10f + 0.08f * hoof.volume, 0.9f + 0.2f * (float)std::rand() / RAND_MAX, 14.0f, delay + 0.05f);
 			}
@@ -309,7 +300,7 @@ namespace game {
 		if (hasTarget) targetCoords = {targetPos.x, targetPos.z};
 	}
 
-	void Game::draw(Shader &textShader, Shader &screenShader, Shader &spriteShader)
+	void Game::draw(Shader &textShader, Shader &screenShader)
 	{        
 
 		Lighting lighting = Lighting::at(clock.getPhase(), weather.winter);
@@ -355,10 +346,10 @@ namespace game {
 		params->cloudSystem.draw(screenShader);
 		params->terrainSystem.drawRain(fbo.depthTextureId, smoothBrightness());
 
-		if (brightness >= 1.0f) drawHud(textShader, spriteShader, lighting.night); // not while switching between airplane and boat
+		if (brightness >= 1.0f) drawHud(textShader, lighting.night); // not while switching between airplane and boat
 	}
 
-	void Game::drawHud(Shader &textShader, Shader &spriteShader, float night){
+	void Game::drawHud(Shader &textShader, float night){
 		glDisable(GL_DEPTH_TEST);
 		glEnable(GL_BLEND);
 		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -368,35 +359,79 @@ namespace game {
 		const glm::mat4 proj = glm::ortho(0.0f, width, height, 0.0f, -1.0f, 1.0f);
 		textShader.use();
 		textShader.setMatrix("proj", proj);
-		spriteShader.use();
-		spriteShader.setMatrix("proj", proj);
-		spriteShader.setFloat("night", night);
 
 		const glm::vec3 pos = params->terrainSystem.getPlayerPos();
-		const glm::vec2 player(pos.x, pos.z), way = glm::vec2(pointer.x, pointer.z) - player;
-		const float distance = glm::length(way);
-
-		// on the horse you just ride around
-		const bool hasTarget = this->hasTarget && !params->terrainSystem.isRiding();
+		const glm::vec2 player(pos.x, pos.z);
 		if (hasTarget && params->terrainSystem.isFlying() && glm::length2(player - targetCoords) < params->distThresholdSqr)
 			params->textRenderer.renderText(textShader, "DROP HERE", width * 0.5f, 20.0f,
 				funcs::remap(std::sin(glfwGetTime()*2.0f), -1., 1., 0.9, 1.),
 				glm::mix(params->coordsTextColor, glm::vec3(0.62f, 0.74f, 0.90f), night), TextRenderer::CENTER);
 
-		// --- the compass at the bottom on the right
-		const glm::vec2 center(width - 50.0f, height - 50.0f);
-		auto draw = [&](Sprite& sprite, glm::vec2 offset, float rotation = 0.0f){
-			params->spriteRenderer.draw(sprite, spriteShader, glm::vec3(center + offset, 0.0f), rotation, SpriteRenderer::CENTER);
-		};
-		draw(circleSprite, glm::vec2(0.0f));
-		if (hasTarget)
-			for (glm::vec2 dot : route.dots(player, 50.0f, 440.0f)){
-				const glm::vec2 offset = (dot - player) / 10.0f;
-				if (glm::length(offset) > 11.0f) draw(routeSprite, offset); // the arrow is there
+		// at the bottom on the right
+		if (showMap) drawMap(proj, glm::vec2(width, height) - (MiniMap::RADIUS + 16.0f), night);
+	}
+
+	// the faster you are, the further you have to see
+	float Game::reachOfMap() const{
+		const DynamicSystem& world = params->terrainSystem;
+		return world.isFlying() ? 620.0f : world.isSailing() ? 360.0f : 240.0f;
+	}
+
+	void Game::drawMap(const glm::mat4& proj, glm::vec2 middle, float night){
+		DynamicSystem& world = params->terrainSystem;
+		auto flat = [](glm::vec3 v){ return glm::vec2(v.x, v.z); };
+		const glm::vec2 player = flat(world.getPlayerPos());
+		map.begin(player, flat(params->camera.direction), mapReach);
+
+		// --- the rails, pale where they are in a tunnel
+		if (world.railway.enabled) world.railway.forEachStretch([&](const Stretch& s){
+			if (glm::distance(player, glm::clamp(player, s.lo, s.hi)) > mapReach) return;
+			const size_t step = 6;
+			for (size_t i = 0; i + 1 < s.points.size(); i += step){
+				const Stretch::Point &a = s.points[i], &b = s.points[std::min(i + step, s.points.size() - 1)];
+				if (map.isOn(flat(a.position), 20.0f)) map.line(flat(a.position), flat(b.position), 1.3f, {0.20f, 0.17f, 0.16f, a.kind == Stretch::TUNNEL ? 0.25f : 0.9f});
 			}
-		const glm::vec3 direction = params->terrainSystem.getPlayerDirection();
-		draw(arrowSprite, glm::vec2(0.0f), std::atan2(direction.z, direction.x));
-		if (hasTarget) draw(targetSprite, way / std::max(distance, 0.001f) * std::min(distance / 10.0f, 45.0f));
+		});
+
+		// --- the villages
+		const glm::ivec2 first(glm::floor((player - mapReach) / Village::CELL)), last(glm::floor((player + mapReach) / Village::CELL));
+		if (world.villages.enabled) for (int y = first.y; y <= last.y; ++y) for (int x = first.x; x <= last.x; ++x){
+			const Village* v = world.villages.find({x, y});
+			if (!v || !v->exists) continue;
+			for (int type : {Village::PIER, Village::HOUSE, Village::TOWER, Village::LIGHTHOUSE}) for (const Village::Building& b : v->buildings[type]){
+				const glm::vec2 p = flat(b.position), front(std::sin(b.yaw), std::cos(b.yaw));
+				if (type == Village::PIER) map.box(p + front * 0.5f * b.size.z, front, b.size.z, b.size.x, {0.36f, 0.27f, 0.20f, 1.0f}, 1.2f);
+				else if (type == Village::LIGHTHOUSE){ map.dot(p, 2.6f, {0.75f, 0.16f, 0.12f, 1.0f}); map.dot(p, 1.4f, glm::vec4(1.0f)); }
+				else map.box(p, front, b.size.z, b.size.x, type == Village::TOWER ? glm::vec4(0.95f, 0.93f, 0.88f, 1.0f) : glm::vec4(0.55f, 0.20f, 0.15f, 1.0f), 1.35f);
+			}
+		}
+
+		// --- who is on the way there
+		if (world.traffic.enabled) for (const Traffic::Ship& s : world.traffic.getShips())
+			map.box(s.position, s.bow(), s.length(), s.width(), {0.97f, 0.97f, 0.95f, 1.0f}, 2.0f);
+		if (world.railway.enabled) for (const Railway::Train& t : world.railway.getTrains()) for (int i = Railway::CARS - 1; i >= 0; --i)
+			if (t.cars[i].visible) map.box(flat(t.cars[i].position), flat(t.cars[i].forwards), 15.0f, 5.0f, i ? glm::vec4(0.45f, 0.13f, 0.11f, 1.0f) : glm::vec4(0.05f, 0.05f, 0.06f, 1.0f), 2.6f);
+
+		// on the horse you just ride around
+		const bool hasTarget = this->hasTarget && !world.isRiding();
+		if (hasTarget) for (glm::vec2 dot : route.dots(player, world.isFlying() ? 45.0f : 26.0f, mapReach))
+			if (glm::length(map.toMap(dot)) > 9.0f) map.dot(dot, 1.3f, {1.0f, 0.86f, 0.42f, 1.0f}); // the arrow is there
+
+		// --- on top of the edge
+		map.edge();
+		const glm::vec3 paper(0.95f, 0.92f, 0.84f), ink(0.16f, 0.12f, 0.10f), brown(0.45f, 0.28f, 0.16f), gold(0.95f, 0.72f, 0.25f);
+		// his own ones only when he could lose them, otherwise they cover the arrow
+		auto isApart = [&](glm::vec3 p){ return glm::length(map.toMap(flat(p))) > 15.0f; };
+		if (world.boat.isPlaced() && !world.isSailing() && isApart(world.boat.getPos())) map.badge(flat(world.boat.getPos()), MiniMap::SHIP, paper, ink, false);
+		// the wild horses, or at least the direction to the nearest ones
+		std::vector<Herds::Sight> herds = world.herds.findAround(player, 1200.0f);
+		std::sort(herds.begin(), herds.end(), [&](const Herds::Sight& a, const Herds::Sight& b){ return glm::distance(a.position, player) > glm::distance(b.position, player); });
+		for (const Herds::Sight& h : herds) map.badge(h.position, MiniMap::HORSE_HEAD, h.tame ? gold : brown, h.tame ? ink : paper, &h == &herds.back());
+		if (world.isOnFoot() && isApart(world.horse.getPos())) map.badge(flat(world.horse.getPos()), MiniMap::HORSE_HEAD, paper, ink, true);
+		if (hasTarget) map.target(flat(pointer), 4.2f + 0.8f * std::sin((float)glfwGetTime() * 3.0f));
+		map.player(flat(world.getPlayerDirection()));
+
+		map.draw(proj, middle, 600.0f / (float)windowSize.y, night, Lighting::freezing(weather.winter));
 	}
 
 	void Game::setWindowSize(glm::ivec2 size){
@@ -429,6 +464,7 @@ namespace game {
 		ImGui::SliderFloat("Fog", &fog, 0.0f, 3.0f);
 		ImGui::SliderFloat("Northern Lights", &aurora, 0.0f, 2.0f);
 		ImGui::Checkbox("Show Target Village", &showTarget);
+		ImGui::Checkbox("Map", &showMap);
 		ImGui::SliderFloat("Minutes per Day", &clock.minutesPerDay, 1.0f, 60.0f);
 	}
 

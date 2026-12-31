@@ -46,12 +46,19 @@ public:
     void moveCamera(Camera& camera, GLFWwindow* window, float dt);
     void resetCamera() { chase.reset(); }
 
-    // the shader has to be in use, with its matrices set
-    void draw(Shader& shader);
-    // the others look the same, only with other colors
-    void shareModel(const Horse& other) { if (other.model) model = other.model; }
+    // the shader has to be in use, with its matrices set. detail: see HorseModel::bare, only without a saddle
+    void draw(Shader& shader, int detail = 0);
+    // reads the pictures, that takes a moment. Otherwise it happens when it is drawn for the first time
+    void loadModel();
+    // The others look the same, only with other colors. Every one of them has to do this, or it reads all of it again
+    void shareModel(Horse& other) { other.loadModel(); model = other.model; }
     // rgb: the color, a: how much of it. The one of the coat is the brightness of its lighter parts
     struct Colors{ glm::vec4 coat = glm::vec4(0.0f), mane = glm::vec4(0.0f), poncho = glm::vec4(0.0f); } colors;
+    static const std::vector<Colors>& coats(); // black, dark brown, grey, golden with a light mane, and the one of the gaucho, then others
+    float size = 1.0f;  // foals are smaller. Before it is placed
+    bool saddled = true;
+    float swiftness = 1.0f; // how fast it is, compared to MAX_SPEED
+    float agility = 1.0f;   // how quickly it turns and speeds up
 
     glm::vec3 getPos() const { return body.position; }
     glm::vec3 getDirection() const { return {std::sin(body.heading), 0.0f, -std::cos(body.heading)}; }
@@ -61,14 +68,22 @@ public:
     HorsePose& getPose() { return pose; }
     const HorsePose& getPose() const { return pose; }
     const HorsePose::Body& getBody() const { return body; }
+    // in the world, see HorsePose
+    glm::vec3 getJoint(const std::string& name) const { return size * pose.getJoint(own(body), name); }
+    glm::vec3 getSkin(const std::string& bone, glm::vec3 rest) const { return size * pose.getSkin(own(body), bone, rest); }
+    glm::vec3 getLips() const { return size * pose.getLips(own(body)); }
+    bool stepped(HorsePose::Step& step);
 
     std::vector<Boat::Obstacle> obstacles;
     bool covered = false; // in a tunnel: the camera can be below the ground
     bool ridden = false, alert = false; // is the rider in the saddle? Or does he want something else from it?
-    float petted = 0.0f; // see HorsePose::Body
+    float petted = 0.0f, watch = 0.0f, wary = 0.0f; // see HorsePose::Body
     float waveStrength = 0.0f, waveTime = 0.0f; // of the water in front of its mouth
 
 private:
+    // The world as a small horse sees it: everything is larger. So the pose doesn't have to know about its size
+    HorsePose::Body own(HorsePose::Body body) const;
+    float groundOf(glm::vec2 p) const { return ground(p * size) / size; }
     void step(float dt);
     void collide();
     // steers around what is in the way, but not around what stands at the goal

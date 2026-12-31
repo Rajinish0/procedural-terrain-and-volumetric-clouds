@@ -218,7 +218,7 @@ TEST_F(RailwayTest, ATrainComesByAndStops){
     EXPECT_NEAR(longest, Railway::WAITS, 1.0f);
 }
 
-TEST_F(RailwayTest, BrakesForTheHorse){
+static void brakesFor(Railway& railway, glm::vec3 camera, float DT, bool wild){
     ASSERT_FALSE(railway.getTrains().empty());
     // somebody always stands where the front of the train will be in a few seconds
     for (float t = 0.0f; t < 60.0f; t += DT){
@@ -229,8 +229,9 @@ TEST_F(RailwayTest, BrakesForTheHorse){
             const glm::vec3 player = now.at(ahead).position;
             Railway::Sound sound;
             bool heard = false;
+            if (wild) railway.animals = {player + glm::vec3(0.0f, 0.0f, 40.0f), player}; // only the second one is in the way
             for (float u = 0.0f; u < 40.0f; u += DT){
-                railway.update(DT, camera, &player);
+                railway.update(DT, camera, wild ? nullptr : &player);
                 ASSERT_FALSE(railway.getTrains().empty());
                 while (railway.hear(sound)) heard = heard || sound.kind == Railway::Sound::WHISTLE;
             }
@@ -238,6 +239,7 @@ TEST_F(RailwayTest, BrakesForTheHorse){
             EXPECT_LT(stopped.speed, 0.05f);
             EXPECT_GT(glm::distance(stopped.cars[0].position, player), 0.5f * RailwayModels::LOCOMOTIVE);
             EXPECT_TRUE(heard);
+            railway.animals.clear();
             for (float u = 0.0f; u < 5.0f; u += DT) railway.update(DT, camera, nullptr); // and goes on
             EXPECT_GT(railway.getTrains()[0].speed, 1.0f);
             return;
@@ -247,6 +249,9 @@ TEST_F(RailwayTest, BrakesForTheHorse){
     }
     FAIL() << "it never got fast";
 }
+
+TEST_F(RailwayTest, BrakesForTheHorse){ brakesFor(railway, camera, DT, false); }
+TEST_F(RailwayTest, BrakesForAHerd){ brakesFor(railway, camera, DT, true); }
 
 TEST_F(RailwayTest, IsThereForTheOthers){
     int beds = 0, piers = 0;

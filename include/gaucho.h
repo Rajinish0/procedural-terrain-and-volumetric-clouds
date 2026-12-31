@@ -92,7 +92,7 @@ private:
     State state = RIDING;
     float side = -1.0f, up = 1.0f, waited = 0.0f;
     float petted = 0.0f, leaving = 0.0f; // seconds
-    glm::vec2 way = glm::vec2(0.0f);
+    glm::vec2 way = glm::vec2(0.0f), wish = glm::vec2(0.0f); // wish: what the player wants, he can also go somewhere by himself
     bool running = false;
     float cameraHeight = 0.0f, cameraRoom = 1.0f;
     glm::vec3 seat = glm::vec3(0.0f); // where the camera of the horse looks to

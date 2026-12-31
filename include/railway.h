@@ -91,12 +91,15 @@ public:
     bool hear(Sound& sound);
 
     const std::vector<Train>& getTrains() const { return trains; }
+    // that are built, for the map
+    template<class F> void forEachStretch(F f) const { for (const auto& [cell, entry] : entries) f(*entry->stretch); }
     bool busy() const { return pending.valid(); }
 
     // smoke and steam, on top of the finished picture. The shader has to be in use
     void drawSmoke(Shader& shader, Camera& camera, GLuint depthTexture, float fade) { if (enabled) smoke.draw(shader, camera, depthTexture, fade); }
     const Smoke& getSmoke() const { return smoke; }
 
+    std::vector<glm::vec3> animals; // the trains brake for them too
     bool enabled = true;
 
 private:
@@ -124,6 +127,8 @@ private:
     bool follow(glm::ivec2 cell, float distance, float forwards, float behind, glm::vec3& position) const;
     void launch(int row, glm::vec3 camera);
     void drive(Train& train, float dt, const glm::vec3* player);
+    // the furthest it may drive so that it stops in front of somebody on the rails, 1e9f when nobody is there
+    float roomBefore(const Train& train, glm::vec3 somebody) const;
     bool placeCars(Train& train) const;
     void puff(Train& train, float dt, float before);
     void drawCar(Shader& shader, const Train& train, int car) const;

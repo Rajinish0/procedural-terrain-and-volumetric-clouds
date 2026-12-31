@@ -258,6 +258,8 @@ void HorsePose::update(float dt, const Body& body, const Ground& ground){
     grazing += ((eats ? 1.0f : 0.0f) - grazing) * approach(1.3f);
     enjoys += ((body.petted != 0.0f ? 1.0f : 0.0f) - enjoys) * approach(1.6f);
     friendly += (body.petted - friendly) * approach(1.6f);
+    watching += (glm::clamp(body.watch, -1.5f, 1.5f) - watching) * approach(2.6f);
+    raised += (body.wary - raised) * approach(3.0f);
     patting += dt;
     waving += dt;
     looking += (wantedLook - looking) * approach(4.0f);
@@ -324,15 +326,15 @@ void HorsePose::solve(const Body& body, const Ground& ground){
     // --- neck and head. They nod against the movement of the body
     const float nod = walks * 0.120f * std::cos(2.0f * c + 0.6f) + moving * trotting * 0.035f * std::cos(2.0f * c)
                     + moving * galloping * 0.18f * std::cos(c - 0.05f * turn) + 0.02f * std::sin(time * 0.53f) + 0.012f * std::sin(time * 1.37f);
-    const float look = still * (1.0f - grazing) * (1.0f - getDrinking()) * (1.0f - 0.85f * enjoys) * (0.22f * std::sin(time * 0.31f) + 0.13f * std::sin(time * 0.83f + 1.0f)) - walks * 0.05f * std::cos(c + 0.5f) + 0.03f * moving * std::sin(time * 0.61f);
-    const float up = glm::mix(glm::mix(0.36f, 0.24f, moving), 0.30f, trotting) * (1.0f - 0.45f * galloping) - 0.9f * pitch - 0.45f * body.slope;
+    const float look = still * (1.0f - grazing) * (1.0f - getDrinking()) * (1.0f - 0.85f * enjoys) * (1.0f - 0.8f * raised) * (0.22f * std::sin(time * 0.31f) + 0.13f * std::sin(time * 0.83f + 1.0f)) - walks * 0.05f * std::cos(c + 0.5f) + 0.03f * moving * std::sin(time * 0.61f);
+    const float up = glm::mix(glm::mix(0.36f, 0.24f, moving), 0.30f, trotting) * (1.0f - 0.45f * galloping) - 0.9f * pitch - 0.45f * body.slope + 0.22f * raised * still;
     const float chew = grazing * 0.03f * std::sin(time * 7.0f);
     // the head sinks a little when somebody is nice to it, and comes closer to him
     const float sinks = enjoys * (0.13f + 0.02f * std::sin(time * 0.9f));
     const float raise[] = {glm::mix(up * 0.75f + nod - sinks, -0.86f, grazing), glm::mix(up * 0.45f + nod * 0.4f - sinks, -0.52f, grazing),
                            glm::mix(up * 0.05f, -0.22f, grazing), glm::mix(-up * 0.75f - nod * 0.7f + 1.2f * sinks, 0.62f + chew, grazing)};
-    const float side = -bend * 0.13f - look * 0.33f + grazing * 0.10f * std::sin(time * 0.4f);
-    const float aside[] = {side, side - 0.04f * friendly, side - 0.10f * friendly, -bend * 0.10f - look * 0.3f - 0.16f * friendly};
+    const float side = -bend * 0.13f - look * 0.33f - watching * 0.27f * (1.0f - grazing) + grazing * 0.10f * std::sin(time * 0.4f);
+    const float aside[] = {side, side - 0.04f * friendly, side - 0.10f * friendly, -bend * 0.10f - look * 0.3f - watching * 0.22f * (1.0f - grazing) - 0.16f * friendly};
     solveNeck(body, ground, ribs, raise, aside);
     const mat3 skull = turns[head];
     for (int i = 0; i < 2; ++i){
@@ -341,7 +343,7 @@ void HorsePose::solve(const Body& body, const Ground& ground){
         const float listen = std::sin(time * 0.7f + 2.4f * i) * std::sin(time * 0.43f + i), twitch = std::pow(std::max(std::sin(time * 1.1f + 2.0f * i), 0.0f), 24.0f);
         // and they move with every gulp
         const float swallow = lowered >= 1.0f ? std::pow(std::sin(glm::pi<float>() * gulp), 6.0f) : 0.0f;
-        const mat3 e = skull * aroundY(-s * (0.35f * listen + 0.4f * twitch) * (1.0f - 0.7f * galloping) * (1.0f - 0.7f * enjoys) - s * 0.45f * enjoys) * aroundX(-0.55f * galloping - 0.22f * enjoys - 0.05f - 0.30f * swallow);
+        const mat3 e = skull * aroundY(-s * (1.0f - raised) * (0.35f * listen + 0.4f * twitch) * (1.0f - 0.7f * galloping) * (1.0f - 0.7f * enjoys) - s * 0.45f * enjoys) * aroundX(-0.55f * galloping - 0.22f * enjoys - 0.05f - 0.30f * swallow);
         setBone(ear[i], follow(ear[i], head, skull), e);
     }
 

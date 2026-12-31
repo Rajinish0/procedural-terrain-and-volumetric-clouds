@@ -18,7 +18,7 @@ glm::vec2 Gaucho::slopeAt(glm::vec2 p) const{
 
 GauchoPose::Saddle Gaucho::saddleOf(const Horse& horse){
     const HorsePose::Body& b = horse.getBody();
-    auto joint = [&](const char* name){ return horse.getPose().getJoint(b, name); };
+    auto joint = [&](const char* name){ return horse.getJoint(name); };
     GauchoPose::Saddle s;
     s.position = b.position;
     s.heading = b.heading;
@@ -37,7 +37,7 @@ Boat::Obstacle Gaucho::shapeOf(const Horse& horse){
 }
 
 glm::vec2 Gaucho::besides(const Horse& horse, float side) const{
-    const glm::vec3 hips = horse.getPose().getJoint(horse.getBody(), "Hips"), nose = horse.getDirection();
+    const glm::vec3 hips = horse.getJoint("Hips"), nose = horse.getDirection();
     return glm::vec2(hips.x, hips.z) + glm::vec2(-nose.z, nose.x) * side * 0.80f + glm::vec2(nose.x, nose.z) * 0.10f;
 }
 
@@ -48,7 +48,7 @@ glm::vec2 Gaucho::atNeck(const Horse& horse, float side) const{
 }
 
 GauchoPose::Neck Gaucho::neckOf(const Horse& horse, float side){
-    auto skin = [&](const char* bone, glm::vec3 rest){ return horse.getPose().getSkin(horse.getBody(), bone, rest * glm::vec3(side, 1.0f, 1.0f)); };
+    auto skin = [&](const char* bone, glm::vec3 rest){ return horse.getSkin(bone, rest * glm::vec3(side, 1.0f, 1.0f)); };
     GauchoPose::Neck n;
     n.from = skin("Neck3", {0.150f, 1.66f, -1.12f});
     n.to = skin("Neck2", {0.185f, 1.55f, -0.74f});
@@ -152,6 +152,7 @@ void Gaucho::readKeys(GLFWwindow* window, const Camera& camera){
 void Gaucho::update(float dt, const Horse& horse){
     if (state == RIDING || dt <= 0.0f) return;
     dt = std::min(dt, 0.25f);
+    wish = way;
     const int steps = (int)std::ceil(dt * 60.0f - 1e-3f);
     for (int i = 0; i < steps && state != RIDING; ++i) step(dt / steps, horse);
     way = glm::vec2(0.0f);
@@ -172,13 +173,13 @@ void Gaucho::step(float dt, const Horse& horse){
         petted += dt;
         body.speed = body.turn = 0.0f;
         // until he has somewhere to go
-        if (leaving <= 0.0f && (petted > PETS || glm::length(way) > 0.1f || std::fabs(horse.getSpeed()) > 0.3f)) leaving = 1e-3f;
+        if (leaving <= 0.0f && (petted > PETS || glm::length(wish) > 0.1f || std::fabs(horse.getSpeed()) > 0.3f)) leaving = 1e-3f;
         if (leaving > 0.0f) leaving += dt;
         if (leaving > 0.45f) state = WALKING;
     }
     else {
         const bool toNeck = state == GOING_TO_NECK;
-        if (toNeck && glm::length(way) > 0.1f && waited > 0.3f) state = WALKING; // he changed his mind
+        if (toNeck && glm::length(wish) > 0.1f && waited > 0.3f) state = WALKING; // he changed his mind
         else if (state == GOING_TO_HORSE || toNeck){
             const glm::vec2 to = (toNeck ? atNeck(horse, side) : besides(horse, side)) - glm::vec2(body.position.x, body.position.z);
             const float distance = glm::length(to);

@@ -29,6 +29,7 @@ public:
         bool rider = true;
         bool alert = true;                    // somebody rides it or calls it, so it doesn't graze
         float petted = 0.0f;                  // somebody strokes its neck: -1 on its left side, 1 on the right
+        float watch = 0.0f, wary = 0.0f;      // looks at something: radians to the right, and how high its head is, 0..1
     };
     struct Step{ glm::vec3 position; float strength, ago; }; // a hoof that touched the ground, some seconds ago
     using Ground = std::function<float(glm::vec2)>;
@@ -116,6 +117,7 @@ private:
     float bottom = -1e6f;    // height of the ground there
     bool drinks = false, reaches = false, swallowed = false;
     float bend = 0.0f;       // to the side, in curves
+    float watching = 0.0f, raised = 0.0f;
     float enjoys = 0.0f, friendly = 0.0f; // 0..1 while it is petted, and the side where that is
     float patting = 100.0f, waving = 100.0f; // seconds since that began
     float wantedLook = 0.0f, looking = 0.0f;

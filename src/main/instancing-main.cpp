@@ -15,7 +15,6 @@
 #include "engine_consts.h"
 #include "game.h"
 #include "shader.h"
-#include "sprite_renderer.h"
 #include "textrender.h"
 #include "window.h"
 
@@ -46,8 +45,6 @@ static void run(Window& window){
 	Shader waterShader{"shaders/w_v.glsl", "shaders/w_f.glsl"};
 	Shader airplaneShader{"shaders/model-vshader.glsl", "shaders/model-fshader.glsl"};
 	Shader textShader{"shaders/textVshader.glsl", "shaders/textFshader.glsl"};
-	Shader spriteShader{"shaders/quad_vertex.glsl", "shaders/quad_frag.glsl"};
-	SpriteRenderer spriteRenderer{};
 	TextRenderer textRenderer("fonts/ocraext.ttf");
 
 	Camera camera;
@@ -70,7 +67,7 @@ static void run(Window& window){
 	world.attach(window.window);
 	CloudSystem clouds(camera, cloudShader, glm::vec3(400.0f, 150.0f, 400.0f), 200.0f);
 
-	auto gameParams = std::make_shared<game::GameParameters>(textRenderer, airplane, camera, world, clouds, spriteRenderer);
+	auto gameParams = std::make_shared<game::GameParameters>(textRenderer, airplane, camera, world, clouds);
 	gameParams->audio = audio;
 	game::Game game(gameParams);
 	game.startSailing(); // B changes to the airplane
@@ -97,7 +94,7 @@ static void run(Window& window){
 		glClearColor(0.1f, 0.1f, 0.1f, 0.1f);
 		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 		game.update(smoothTime);
-		game.draw(textShader, screenShader, spriteShader);
+		game.draw(textShader, screenShader);
 		audio->update();
 
 		if (showConfig){

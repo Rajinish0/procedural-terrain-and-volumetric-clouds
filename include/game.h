@@ -10,7 +10,7 @@
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 #include "g_types.h"
-#include "sprite_renderer.h"
+#include "mini_map.h"
 #include "camera.h"
 #include "dynamic_system.h"
 #include "cloud_system.h"
@@ -27,7 +27,6 @@ namespace game {
         Camera &camera;
         DynamicSystem &terrainSystem;
         CloudSystem &cloudSystem;
-        SpriteRenderer &spriteRenderer;
 
 
         //change these directly if you want to 
@@ -37,18 +36,13 @@ namespace game {
         float minRange = 220.0f;
         float maxRange = 700.0f;
         float distThresholdSqr = 80.0f * 80.0f; // the circle in which package can be dropped
-        std::string arrowTexture    = "textures/left-arrow.png";
-        std::string circleTexture   = "textures/circle.png";
-        std::string targetTexture   = "textures/blue_circle.png";
 
         std::shared_ptr<IAudioManager> audio; // may be empty
 
         GameParameters(TextRenderer &textRenderer, Airplane &airplane, Camera &camera,
-                       DynamicSystem &terrainSystem, CloudSystem &cloudSystem, 
-                       SpriteRenderer &spriteRenderer)
+                       DynamicSystem &terrainSystem, CloudSystem &cloudSystem)
             :textRenderer(textRenderer), airplane(airplane), camera(camera),
-             terrainSystem(terrainSystem), cloudSystem(cloudSystem),
-             spriteRenderer(spriteRenderer)
+             terrainSystem(terrainSystem), cloudSystem(cloudSystem)
             {}
 
     };
@@ -58,7 +52,7 @@ namespace game {
         Game(std::shared_ptr<GameParameters> params);
 
         void update(float dt);
-        void draw(Shader &textShader, Shader &screenShader, Shader &spriteShader);
+        void draw(Shader &textShader, Shader &screenShader);
 
         // in pixels, not empty
         void setWindowSize(glm::ivec2 size);
@@ -118,12 +112,13 @@ namespace game {
         void playSeaSounds();
         void playLoop(const std::string& file, float volume, float pitch);
         float smoothBrightness() const { return glm::smoothstep(0.0f, 1.0f, brightness); }
-        Sprite arrowSprite;
-        Sprite circleSprite;
-        Sprite targetSprite;
-        Sprite routeSprite; // one dot of the way to the target
 
-        void drawHud(Shader &textShader, Shader &spriteShader, float night);
+        MiniMap map;
+        bool showMap = true;
+        float mapReach = 360.0f; // m
+        float reachOfMap() const;
+        void drawMap(const glm::mat4& proj, glm::vec2 middle, float night);
+        void drawHud(Shader &textShader, float night);
         glm::ivec2 windowSize = glm::ivec2(REngine::WIDTH, REngine::HEIGHT);
         static constexpr float MAX_PIXELS = 800.0f * 600.0f * 1.5f; // larger windows start with a lower resolution
         float resolution = 1.0f; // of the scene, compared to the window

@@ -49,11 +49,8 @@ void Riders::launch(const People::Player& player){
     rider.goal = to;
     rider.home = from;
     Horse& horse = *rider.horse;
-    // black, dark brown, grey, golden with a light mane, or like the one of the gaucho
-    const Horse::Colors coats[] = {{{0.040f, 0.036f, 0.034f, 1.0f}, {0.35f, 0.33f, 0.33f, 1.0f}}, {{0.085f, 0.050f, 0.030f, 1.0f}, {0.30f, 0.25f, 0.22f, 1.0f}},
-                                   {{0.36f, 0.35f, 0.34f, 1.0f}, {4.5f, 6.0f, 7.5f, 1.0f}}, {{0.38f, 0.235f, 0.105f, 1.0f}, {6.5f, 8.0f, 8.5f, 1.0f}}, {}};
     const glm::vec4 ponchos[] = {{0.075f, 0.11f, 0.17f, 1.0f}, {0.10f, 0.13f, 0.075f, 1.0f}, {0.24f, 0.21f, 0.17f, 1.0f}, {0.20f, 0.13f, 0.045f, 1.0f}, {0.06f, 0.055f, 0.055f, 1.0f}};
-    horse.colors = coats[(int)random(0.0f, 4.99f)];
+    horse.colors = Horse::coats()[(int)random(0.0f, 4.99f)];
     horse.colors.poncho = ponchos[(int)random(0.0f, 4.99f)];
     horse.ridden = true;
     rider.pace = random(0.0f, 1.0f) < 0.25f ? random(1.7f, 2.1f) : random(3.0f, 4.2f);
@@ -189,7 +186,7 @@ bool Riders::isAnybody(glm::vec3 center, float radius) const{
     return std::any_of(riders.begin(), riders.end(), [&](const Rider& r){ return glm::distance(r.horse->getPos(), center) < radius; });
 }
 
-void Riders::draw(Shader& shader, const Horse& model, glm::vec3 camera, bool reflected, const std::function<void(const Rider&)>& light){
+void Riders::draw(Shader& shader, Horse& model, glm::vec3 camera, bool reflected, const std::function<void(const Rider&)>& light){
     for (Rider& r : riders){
         if (glm::distance(r.horse->getPos(), camera) > (reflected ? 80.0f : SEEN)) continue;
         r.horse->shareModel(model);
@@ -198,6 +195,10 @@ void Riders::draw(Shader& shader, const Horse& model, glm::vec3 camera, bool ref
     }
 }
 
-void Riders::drawShadows(Shader& shader, glm::vec3 center, float radius){
-    for (Rider& r : riders) if (glm::distance(r.horse->getPos(), center) < radius) r.horse->draw(shader);
+void Riders::drawShadows(Shader& shader, Horse& model, glm::vec3 center, float radius){
+    for (Rider& r : riders){
+        if (glm::distance(r.horse->getPos(), center) >= radius) continue;
+        r.horse->shareModel(model);
+        r.horse->draw(shader);
+    }
 }

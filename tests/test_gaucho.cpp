@@ -343,6 +343,21 @@ TEST(Gaucho, StrokesTheHorse){
     }
 }
 
+// one frame is several steps then
+TEST(Gaucho, WalksToTheNeckWithFewPicturesPerSecondToo){
+    for (float frame : {1.0f / 60.0f, 1.0f / 30.0f, 1.0f / 15.0f}){
+        World w(meadow);
+        w.getOff();
+        ASSERT_TRUE(w.gaucho.pet(w.horse));
+        for (float t = 0.0f; t < 7.0f && w.gaucho.getState() != Gaucho::PETTING; t += frame){
+            w.horse.alert = true;
+            w.horse.update(frame);
+            w.gaucho.update(frame, w.horse);
+        }
+        EXPECT_EQ(w.gaucho.getState(), Gaucho::PETTING) << frame;
+    }
+}
+
 TEST(Gaucho, NoPettingFromFarAway){
     World w(meadow);
     EXPECT_FALSE(w.gaucho.pet(w.horse)); // he sits on it

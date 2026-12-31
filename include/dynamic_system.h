@@ -13,6 +13,7 @@
 #include "gaucho.h"
 #include "people.h"
 #include "riders.h"
+#include "herds.h"
 #include "grass.h"
 #include "ground.h"
 #include "horse.h"
@@ -60,7 +61,7 @@ public:
 
     // off the horse, it stops first, and on again when it is close
     void climb();
-    // he strokes the neck of the horse, or pats it from the saddle
+    // he strokes the neck of the horse or of a wild one that trusts him, or pats his horse from the saddle
     void pet();
     // he raises his hand, and who sees it does the same
     void greet();
@@ -68,7 +69,7 @@ public:
     bool whistle();
 
     // of the hooves, and of the boots of the gaucho
-    struct HoofSound{ enum Ground {SOFT, HARD, WATER, SNOW} ground; float volume; glm::vec3 position; float ago; bool boot; }; // seconds
+    struct HoofSound{ enum Ground {SOFT, HARD, WATER, SNOW} ground; float volume; glm::vec3 position; float ago; bool boot, saddle; }; // ago: seconds
     bool hear(HoofSound& sound);
 
     const VehicleShadow& getShadow() const { return shadow; }
@@ -91,6 +92,7 @@ public:
     Railway railway;
     People people;
     Riders riders;
+    Herds herds;
     SeaLife seaLife;
     std::vector<glm::mat4> crates; // packages of the boat, see Deliveries::place
     bool waiting = false;          // nobody has started yet, the airplane stays where it is
@@ -136,6 +138,7 @@ private:
     std::vector<Boat::Obstacle> houses; // around the gaucho
     bool wantsOff = false;              // he gets off as soon as the horse stands
     bool called = false;                // it is on the way to him
+    const Horse* stroked = nullptr;     // one of the herds, otherwise it is his own
     float callTime = 0.0f, stuckTime = 0.0f, nearest = 0.0f;
     float waveStrength = 1.0f;
     float waveTime = 0.0f; // see Lighting::time
@@ -157,12 +160,14 @@ private:
     void movePeople(float dt);
     People::World worldOfPeople();
     Riders::World worldOfRiders();
+    Herds::World worldOfHerds();
+    void moveHerds(float dt);
     void bringHorse(float dt);
     void placeHorseNear(glm::vec2 to);
     // what is in the way on land
     // on foot one can walk on the piers, for the others they are in the way
     void findObstacles(glm::vec3 position, float around, std::vector<Boat::Obstacle>& obstacles, bool onFoot = false) const;
-    void stepOn(glm::vec3 position, glm::vec2 velocity, float strength, float ago, bool boot, glm::vec3 normal);
+    void stepOn(glm::vec3 position, glm::vec2 velocity, float strength, float ago, bool boot, glm::vec3 normal, bool saddle = false);
     bool findPasture(glm::vec2 from, glm::vec2& p, float& heading) const; // a place for the horse
     void moveAirplane(float dt);
     void updateWake(float dt);
@@ -182,7 +187,7 @@ private:
     void drawGrass();
     void drawBoat(bool reflected);
     void drawHorse(bool reflected); // and the gaucho
-    void drawPeople(bool reflected);
+    void drawPeople(bool reflected); // and the horses
     void drawCrowdShadow();
     void drawCrates(bool reflected);
     void drawTraffic(bool reflected);

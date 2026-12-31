@@ -196,19 +196,11 @@ void Railway::drive(Train& t, float dt, const glm::vec3* player){
         break;
     }
     // --- somebody stands on the rails, and not on a platform
-    if (player && t.cars[0].visible && !(platformAt(flat(*player)) > player->y - 0.4f && nearestTo(flat(*player), 4.0f).aside > 1.8f)){
-        const glm::vec3 way = *player - t.cars[0].position;
-        const float ahead = glm::dot(way, t.cars[0].forwards) - 0.5f * LOCOMOTIVE;
-        if (ahead > -2.0f && ahead < 130.0f && std::fabs(way.y) < 5.0f){
-            glm::vec3 p;
-            for (float d = 0.0f; d < 130.0f; d += 3.0f){
-                if (!follow(t.cell, t.distance, t.forwards, -d, p)) break;
-                if (glm::distance(flat(p), flat(*player)) > 3.0f || std::fabs(p.y - player->y) > 3.0f) continue;
-                stopIn(d - 9.0f);
-                if (t.horn <= 0.0f && d < 90.0f && t.speed > 1.0f){ sounds.push_back({Sound::WHISTLE, t.cars[0].position, 1.0f, 0.0f}); t.horn = 9.0f; }
-                break;
-            }
-        }
+    float room = player ? roomBefore(t, *player) : 1e9f;
+    for (const glm::vec3& animal : animals) room = std::min(room, roomBefore(t, animal));
+    if (room < 1e8f){
+        stopIn(room - 9.0f);
+        if (t.horn <= 0.0f && room < 90.0f && t.speed > 1.0f){ sounds.push_back({Sound::WHISTLE, t.cars[0].position, 1.0f, 0.0f}); t.horn = 9.0f; }
     }
     // slower through narrow curves
     const Stretch::Point a = e->stretch->at(t.distance - 6.0f), b = e->stretch->at(t.distance + 6.0f);
@@ -221,6 +213,20 @@ void Railway::drive(Train& t, float dt, const glm::vec3* player){
     else if (t.distance < 0.0f){
         if (const Entry* before = find(t.cell - glm::ivec2(1, 0))){ t.distance += before->stretch->length; --t.cell.x; }
     }
+}
+
+float Railway::roomBefore(const Train& t, glm::vec3 p) const{
+    if (!t.cars[0].visible) return 1e9f;
+    const glm::vec3 way = p - t.cars[0].position;
+    const float ahead = glm::dot(way, t.cars[0].forwards) - 0.5f * LOCOMOTIVE;
+    if (ahead < -2.0f || ahead > 130.0f || std::fabs(way.y) > 5.0f) return 1e9f;
+    if (platformAt(flat(p)) > p.y - 0.4f && nearestTo(flat(p), 4.0f).aside > 1.8f) return 1e9f;
+    glm::vec3 q;
+    for (float d = 0.0f; d < 130.0f; d += 3.0f){
+        if (!follow(t.cell, t.distance, t.forwards, -d, q)) break;
+        if (glm::distance(flat(q), flat(p)) <= 3.0f && std::fabs(q.y - p.y) <= 3.0f) return d;
+    }
+    return 1e9f;
 }
 
 // ------------------------------------------------------------------------- for the others

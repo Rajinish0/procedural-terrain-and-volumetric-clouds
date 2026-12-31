@@ -42,6 +42,11 @@ public:
     // Several horses share what they have read. No OpenGL needed
     static std::shared_ptr<const Data> share(const std::string& path);
 
+    // The triangles of a horse without its saddle and its bridle. detail: 0 all of them, 1 and 2 are simpler,
+    // for further away. Empty for the people. No OpenGL needed
+    static std::vector<uint16_t> bare(const Data& data, int detail);
+    static constexpr int DETAILS = 3;
+
     // one picture for every layer, a mesh with only one of them uses it for all layers
     HorseModel(const std::string& directory, const Data& data,
                const std::vector<std::string>& pictures = {"coat.jpg", "hair.jpg", "rider.jpg"},
@@ -53,12 +58,14 @@ public:
     // the shader has to be in use, with its matrices set. bones: see HorsePose::getMatrices,
     // hair: how far the tips of the mane and the tail are away from where they hang, in the model
     // FIRST: without the rider. The people have a simpler model for further away as their SECOND part
-    enum Part {ALL, FIRST, SECOND};
+    // BARE and the next ones: see bare()
+    enum Part {ALL, FIRST, SECOND, BARE, BARE_FAR, BARE_FURTHEST};
     void draw(Shader& shader, const glm::mat4& model, const std::vector<glm::mat4>& bones, glm::vec3 hair, Part part) const;
 
 private:
     GLuint VAO = 0, buffers[2] = {}, colors = 0, normals = 0;
     int horse = 0, all = 0;
+    int bareFirst[DETAILS + 1] = {}; // where these triangles begin
 };
 
 #endif
