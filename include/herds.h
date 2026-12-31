@@ -15,7 +15,8 @@
 /*
 Wild horses. The world is divided into cells and some of them have a herd that grazes on a meadow, walks
 around and goes to the water. Whoever is loud or fast scares them away. But who comes slowly wins their
-trust, until the lead horse walks up to him. When he strokes its neck, all of them follow him.
+trust, until the lead horse walks up to him. When he strokes its neck, all of them follow him. When he
+leads them to the pasture at home, they stay there and don't live in their cell any more.
 */
 class Herds{
 public:
@@ -23,9 +24,11 @@ public:
     static constexpr float NEAR = 330.0f, GONE = 430.0f; // from the camera
     static constexpr float SEEN = 340.0f;
     static constexpr int   FEWEST = 4, MOST = 8;
+    static constexpr int   MOST_AT_HOME = 40;            // horses, then the pasture is full
     static constexpr float WON = 2.5f;                   // seconds, so long the lead horse has to be stroked
 
-    enum Mood {PEACEFUL, WARY, FLEEING, TAME};
+    enum Mood {PEACEFUL, WARY, FLEEING, TAME, HOME};
+    using Cell = std::pair<int, int>;
 
     struct Wild{
         std::unique_ptr<Horse> horse;
@@ -38,11 +41,13 @@ public:
         float look = 0.0f;                 // seconds until it looks for its way again
         float stuck = 0.0f, measure = 0.0f, sunlit = 1.0f, late = 0.0f;
         glm::vec2 last = glm::vec2(0.0f);
+        float outside = 0.0f;              // seconds, it belongs on the pasture but isn't there yet
         std::shared_ptr<float> feet;       // how high it is, for the ground below it
         glm::vec2 at() const { const glm::vec3 p = horse->getPos(); return {p.x, p.z}; }
     };
     struct Herd{
-        std::pair<int, int> cell;
+        Cell cell;                         // of the pasture: AT_HOME
+        std::vector<Cell> from;            // only there: where its horses lived before
         std::vector<Wild> horses;          // the first one leads
         glm::vec2 home = glm::vec2(0.0f);  // around that point they graze
         Mood mood = PEACEFUL;
@@ -65,6 +70,14 @@ public:
         bool onLand() const { return kind == ON_FOOT || kind == RIDING; }
     };
 
+    // the place where he brings them, with a fence around it
+    struct Pasture{
+        std::function<bool(glm::vec2 p, float margin)> contains; // empty: there is none
+        glm::vec2 middle = glm::vec2(0.0f);
+        float radius = 0.0f;
+        glm::vec2 outside = glm::vec2(0.0f), inside = glm::vec2(0.0f); // in front of the gate and behind it
+    };
+
     struct World{
         // feet: how high the horse is, it can be on a bridge or below it
         std::function<float(glm::vec2 p, float feet)> ground;
@@ -73,6 +86,7 @@ public:
         std::function<bool(glm::vec2)> isPassable; // no deep water, no cliffs, no houses
         std::function<void(glm::vec3, float, std::vector<Boat::Obstacle>&)> obstacles;
         std::function<float(glm::vec3)> sunlit;
+        Pasture pasture;
     };
 
     Herds(const std::string& directory, float waterHeight, World world);
@@ -100,6 +114,16 @@ public:
     struct Sight{ glm::vec2 position; bool tame; };
     std::vector<Sight> findAround(glm::vec2 p, float within) const;
 
+    // the cells of the herds that he brought home, to save them and to bring them back the next time
+    const std::vector<Cell>& getSettled() const { return settled; }
+    void settle(const std::vector<Cell>& cells);
+    // they are wild again, everybody where they lived before
+    void release();
+    // true once after a herd has come home
+    bool cameHome(){ const bool came = arrived; arrived = false; return came; }
+    // does one follow him now?
+    bool isFollowed() const;
+
     void forEach(const std::function<void(Wild&)>& f);
     const std::vector<std::unique_ptr<Herd>>& getHerds() const { return herds; }
     std::vector<std::unique_ptr<Herd>>& getHerds() { return herds; }
@@ -107,12 +131,19 @@ public:
     bool enabled = true;
 
 private:
-    using Cell = std::pair<int, int>;
+    static constexpr int AT_HOME = 1 << 30;
     bool isAwake(const Herd& herd) const;
     bool appear(glm::vec3 camera); // true when it had something to do
     void explore(glm::vec3 camera);
     bool isKnown(Cell cell) const;
-    std::unique_ptr<Herd> create(Cell cell, glm::vec2 home);
+    std::unique_ptr<Herd> create(Cell cell, glm::vec2 home, bool atHome = false);
+    bool isSettled(Cell cell) const;
+    Herd* findPasture(); // nullptr while nobody is on it
+    bool hasArrived(const Herd& herd, const Player& player) const;
+    void bringHome(std::unique_ptr<Herd> herd);
+    // is there room on the pasture for a horse?
+    bool isGrass(glm::vec2 p);
+    void enter(Herd& herd, Wild& w, float dt); // through the gate
     void feel(Herd& herd, float dt, const Player& player);
     void flee(Herd& herd, glm::vec2 from);
     void graze(Herd& herd, float dt, const Player& player);
@@ -135,6 +166,8 @@ private:
     World world;
     std::mt19937 generator{std::random_device{}()};
     std::vector<std::unique_ptr<Herd>> herds;
+    std::vector<Cell> settled;
+    bool arrived = false;
     std::map<Cell, std::pair<bool, glm::vec2>> homes; // that were already searched
     std::map<Cell, std::pair<bool, glm::vec2>> guesses; // the same further away. The rails there may still be missing
     std::deque<glm::vec3> way;                        // where the player was, without loops. The newest is the last one

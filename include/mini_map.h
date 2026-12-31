@@ -21,7 +21,7 @@ public:
     static constexpr int TILE = 64, TILES = 8;    // texels of a square, squares in the texture
     static constexpr float FURTHEST = TEXEL * TILE * (TILES / 2 - 0.5f); // there is land that far around the player
 
-    enum Icon {HORSE_HEAD = 4, SHIP = 5};
+    enum Icon {HORSE_HEAD = 4, SHIP = 5, HOUSE = 6, WRECK = 7};
 
     explicit MiniMap(float waterHeight) :waterHeight(waterHeight) {}
     ~MiniMap();

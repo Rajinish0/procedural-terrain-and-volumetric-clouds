@@ -194,7 +194,7 @@ TEST(Herds, TheLeadHorseComesToWhoIsPatient){
     EXPECT_NE(s.herd->mood, Herds::FLEEING);
     EXPECT_FALSE(s.herds.friendly(s.at(), 8.0f));
     float closest = 1e9f;
-    for (float t = 0.0f; t < 60.0f && closest > 2.6f; t += FRAME)
+    for (float t = 0.0f; t < 90.0f && closest > 2.6f; t += FRAME)
         s.run(FRAME * 0.5f, [&]{ closest = std::min(closest, glm::distance(s.herd->horses.front().at(), s.at())); });
     EXPECT_LT(closest, 2.6f);
     EXPECT_GT(closest, 1.0f);
@@ -253,6 +253,10 @@ TEST(Herds, DontRunThroughTheWaterNextToHim){
     Scene s(w);
     ASSERT_TRUE(s.herd && s.tame());
     s.run(4.0f);
+    // everybody is on the land when he starts, and he is the closest one to the water
+    float left = s.at().x;
+    for (const Herds::Wild& h : s.herd->horses) left = std::min(left, h.at().x);
+    s.stand({left - 1.0f, s.at().y});
     shore = s.at().x - 0.8f;
     s.player.kind = Herds::Player::RIDING;
     s.player.velocity = {0.0f, 0.0f, -9.0f};

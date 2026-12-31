@@ -1,4 +1,5 @@
 #include "rocks.h"
+#include "homestead.h"
 #include "track.h"
 #include "endless_terrain.h"
 #include "trees.h"
@@ -85,7 +86,7 @@ Boulders Boulders::scatter(glm::ivec2 cell, float water, const Village& village)
         const float ground = Village::height(p);
         if (ground < water - DEEPEST) return;
         const float house = village.toHouse(p);
-        if (house < size + 2.5f || (house < 60.0f && (village.isPath(p + size) || village.isPath(p - size) || village.isPath(p)))) return;
+        if (!Homestead::isFree(p, size) || house < size + 2.5f || (house < 60.0f && (village.isPath(p + size) || village.isPath(p - size) || village.isPath(p)))) return;
         if (std::any_of(tracks.begin(), tracks.end(), [&](const auto& track){ return track->distanceTo(p) < size + 3.2f || track->distanceToStation(p) < size + 0.5f; })) return;
         Rock rock;
         rock.position = glm::vec3(p.x, ground + size * (0.30f - sunk), p.y);

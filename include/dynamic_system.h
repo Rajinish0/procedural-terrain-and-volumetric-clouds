@@ -14,6 +14,7 @@
 #include "people.h"
 #include "riders.h"
 #include "herds.h"
+#include "homestead.h"
 #include "grass.h"
 #include "ground.h"
 #include "horse.h"
@@ -92,6 +93,7 @@ public:
     Railway railway;
     People people;
     Riders riders;
+    Homestead homestead;
     Herds herds;
     SeaLife seaLife;
     std::vector<glm::mat4> crates; // packages of the boat, see Deliveries::place
@@ -121,6 +123,8 @@ private:
            horseShader{"shaders/horse_v.glsl", "shaders/horse_f.glsl"},
            railwayShader{"shaders/railway_v.glsl", "shaders/railway_f.glsl"},
            railwayShadowShader{"shaders/railway_v.glsl", "shaders/depth_f.glsl"},
+           homesteadShader{"shaders/homestead_v.glsl", "shaders/homestead_f.glsl"},
+           homesteadShadowShader{"shaders/homestead_v.glsl", "shaders/depth_f.glsl"},
            animalShader{"shaders/animal_v.glsl", "shaders/animal_f.glsl"},
            sprayShader{"shaders/spray_v.glsl", "shaders/spray_f.glsl"};
 
@@ -189,6 +193,7 @@ private:
     void drawHorse(bool reflected); // and the gaucho
     void drawPeople(bool reflected); // and the horses
     void drawCrowdShadow();
+    void drawHomestead(bool reflected);
     void drawCrates(bool reflected);
     void drawTraffic(bool reflected);
     void drawRailway(bool reflected);

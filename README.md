@@ -22,6 +22,8 @@ People live in the villages: they walk from door to door, talk to each other, lo
 
 Wild horses graze on the meadows. They run away from a gallop and from a low airplane, but when you come slowly, get off your horse and wait, the lead horse walks up to you. Stroke its neck with P and the whole herd follows you, over bridges and through tunnels.
 
+They came here on a ship. It lies wrecked on the beach south of the pier where you start, and north of the village there is a fenced meadow with a cabin, the house on the map. Lead a herd through the gate and it stays there, also when you start the game the next time (that is saved in `savegame.txt`, next to the models the game loads).
+
 The round map in the corner shows the land around you, with villages, rails, ships and trains. The yellow dots lead to the next village, the N shows where north is, and the horse heads show where wild horses live.
 
 ![A steam train crosses a bridge between two cliffs, the sun sets behind it](docs/train.jpg)

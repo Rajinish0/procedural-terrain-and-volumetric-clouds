@@ -40,7 +40,7 @@ bool Herds::findHome(glm::ivec2 cell, glm::vec2& home) const{
     return best > 0.0f;
 }
 
-std::unique_ptr<Herds::Herd> Herds::create(Cell cell, glm::vec2 home){
+std::unique_ptr<Herds::Herd> Herds::create(Cell cell, glm::vec2 home, bool atHome){
     std::mt19937 dice((unsigned)cell.first * 19349663u ^ (unsigned)cell.second * 83492791u ^ 5u);
     auto next = [&](int n){ return (int)((dice() >> 8) % (unsigned)n); };
     auto herd = std::make_unique<Herd>();
@@ -55,8 +55,8 @@ std::unique_ptr<Herds::Herd> Herds::create(Cell cell, glm::vec2 home){
         glm::vec2 p = home;
         bool found = false;
         for (int k = 0; k < 30 && !found; ++k){
-            p = home + random(2.0f, 7.0f + 0.3f * k) * towards(random(0.0f, glm::two_pi<float>()));
-            found = world.isMeadow(p);
+            p = home + random(2.0f, atHome ? world.pasture.radius : 7.0f + 0.3f * k) * towards(random(0.0f, glm::two_pi<float>()));
+            found = atHome ? isGrass(p) : world.isMeadow(p);
             for (const Wild& other : herd->horses) found &= glm::distance(other.at(), p) > 3.0f;
             around.clear();
             if (found && world.obstacles) world.obstacles({p.x, world.ground(p, -1e6f), p.y}, 2.0f, around);
@@ -94,9 +94,20 @@ bool Herds::isAwake(const Herd& herd) const{
 // At most one in every update, it takes a moment
 bool Herds::appear(glm::vec3 camera){
     const glm::vec2 here = flat(camera);
+    // those on the pasture, one herd after the other
+    const Pasture& pasture = world.pasture;
+    if (pasture.contains && glm::distance(here, pasture.middle) < NEAR && world.isKnown(pasture.middle)){
+        const Herd* there = findPasture();
+        for (Cell cell : settled){
+            if (there && std::find(there->from.begin(), there->from.end(), cell) != there->from.end()) continue;
+            bringHome(create(cell, pasture.middle, true));
+            return true;
+        }
+    }
     const glm::ivec2 middle(glm::floor(here / CELL));
     for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x){
         const Cell cell(middle.x + x, middle.y + y);
+        if (isSettled(cell)) continue;
         const glm::vec2 corner = glm::vec2(cell.first, cell.second) * CELL;
         if (glm::distance(here, glm::clamp(here, corner, corner + CELL)) > NEAR) continue;
         auto it = homes.find(cell);
@@ -117,6 +128,104 @@ bool Herds::appear(glm::vec3 camera){
     return false;
 }
 
+// ------------------------------------------------------------------------- the pasture
+
+bool Herds::isSettled(Cell cell) const{ return std::find(settled.begin(), settled.end(), cell) != settled.end(); }
+
+Herds::Herd* Herds::findPasture(){
+    for (const std::unique_ptr<Herd>& h : herds) if (h->mood == HOME) return h.get();
+    return nullptr;
+}
+
+bool Herds::isFollowed() const{
+    return std::any_of(herds.begin(), herds.end(), [](const std::unique_ptr<Herd>& h){ return h->mood == TAME && h->follows; });
+}
+
+void Herds::settle(const std::vector<Cell>& cells){
+    for (Cell cell : cells) if (!isSettled(cell)) settled.push_back(cell);
+    herds.erase(std::remove_if(herds.begin(), herds.end(), [&](const std::unique_ptr<Herd>& h){ return h->mood != HOME && isSettled(h->cell); }), herds.end());
+}
+
+void Herds::release(){
+    settled.clear();
+    herds.erase(std::remove_if(herds.begin(), herds.end(), [](const std::unique_ptr<Herd>& h){ return h->mood == HOME; }), herds.end());
+}
+
+bool Herds::isGrass(glm::vec2 p){
+    if (!world.pasture.contains(p, 1.7f) || !world.isPassable(p)) return false;
+    around.clear();
+    if (world.obstacles) world.obstacles({p.x, world.ground(p, -1e6f), p.y}, 1.0f, around);
+    for (const Boat::Obstacle& o : around){ // some of them are further away
+        const glm::vec2 d = o.b - o.a, closest = o.a + d * glm::clamp(glm::dot(p - o.a, d) / std::max(glm::dot(d, d), 1e-6f), 0.0f, 1.0f);
+        if (glm::distance(p, closest) < o.radius + 1.0f) return false;
+    }
+    return true;
+}
+
+// He is on the pasture, and most of them are too. The others know the way
+bool Herds::hasArrived(const Herd& herd, const Player& player) const{
+    const auto& contains = world.pasture.contains;
+    if (!contains || herd.mood != TAME || !player.onLand() || !contains(flat(player.position), 0.5f)) return false;
+    size_t there = 0, close = 0;
+    for (const Wild& w : herd.horses){
+        there += contains(w.at(), 0.0f);
+        close += glm::distance(w.at(), flat(player.position)) < 40.0f;
+    }
+    if (2 * there < herd.horses.size() || close < herd.horses.size()) return false;
+    size_t all = herd.horses.size();
+    for (const std::unique_ptr<Herd>& h : herds) if (h->mood == HOME) all += h->horses.size();
+    return all <= (size_t)MOST_AT_HOME;
+}
+
+void Herds::bringHome(std::unique_ptr<Herd> herd){
+    if (!isSettled(herd->cell)) settled.push_back(herd->cell);
+    for (Wild& w : herd->horses){
+        w.going = false;
+        w.goal = w.next = w.at();
+        w.pause = random(1.0f, 12.0f);
+        w.stuck = 0.0f;
+        w.known = false;
+    }
+    if (Herd* there = findPasture()){
+        const int before = (int)there->horses.size();
+        there->from.push_back(herd->cell);
+        for (Wild& w : herd->horses){
+            if (w.mother >= 0) w.mother += before;
+            there->horses.push_back(std::move(w));
+        }
+        return;
+    }
+    herd->from = {herd->cell};
+    herd->cell = {AT_HOME, AT_HOME};
+    herd->mood = HOME;
+    herd->trust = 1.0f;
+    herd->nervous = 0.0f;
+    herd->follows = herd->rests = herd->comes = false;
+    herd->home = world.pasture.middle;
+    herds.push_back(std::move(herd));
+}
+
+void Herds::enter(Herd& herd, Wild& w, float dt){
+    const Pasture& p = world.pasture;
+    const glm::vec2 in = glm::normalize(p.inside - p.outside), way = w.at() - p.outside;
+    const float along = glm::dot(way, in), aside = std::fabs(way.x * in.y - way.y * in.x);
+    w.outside += dt;
+    w.goal = along > -2.5f && aside < 1.5f ? p.inside + in * 5.0f : p.outside;
+    w.going = true;
+    w.pace = 2.6f;
+    w.pause = random(0.5f, 4.0f);
+    // it doesn't find the way: when nobody looks, it is there
+    if (w.outside > 14.0f && isHidden(w.at()) && isHidden(p.inside)) for (int i = 0; i < 20; ++i){
+        const glm::vec2 q = p.middle + random(0.0f, p.radius) * towards(random(0.0f, glm::two_pi<float>()));
+        if (!isGrass(q)) continue;
+        *w.feet = -1e6f;
+        w.horse->place(q, random(0.0f, 360.0f));
+        w.goal = w.next = q;
+        w.going = false;
+        return;
+    }
+}
+
 bool Herds::isKnown(Cell cell) const{
     bool known = true;
     for (int i = 0; i < 4; ++i) known &= world.isKnown(CELL * glm::vec2(cell.first + (i % 2 ? 0.75f : 0.25f), cell.second + (i / 2 ? 0.75f : 0.25f)));
@@ -129,7 +238,7 @@ void Herds::explore(glm::vec3 camera){
     if (guesses.size() > 400) guesses.clear();
     for (int y = -2; y <= 2; ++y) for (int x = -2; x <= 2; ++x){
         const Cell cell(middle.x + x, middle.y + y);
-        if (homes.count(cell) || guesses.count(cell) || !isKnown(cell)) continue;
+        if (homes.count(cell) || guesses.count(cell) || isSettled(cell) || !isKnown(cell)) continue;
         glm::vec2 home(0.0f);
         const bool found = findHome({cell.first, cell.second}, home);
         guesses[cell] = {found, home};
@@ -142,9 +251,9 @@ std::vector<Herds::Sight> Herds::findAround(glm::vec2 p, float within) const{
     if (!enabled) return sights;
     auto add = [&](glm::vec2 at, bool tame){ if (glm::distance(at, p) < within) sights.push_back({at, tame}); };
     auto isHere = [&](Cell cell){ return std::any_of(herds.begin(), herds.end(), [&](const std::unique_ptr<Herd>& h){ return h->cell == cell; }); };
-    for (const std::unique_ptr<Herd>& h : herds) if (!h->horses.empty()) add(h->middle(), h->mood == TAME);
-    for (const auto& [cell, home] : homes) if (home.first && !isHere(cell)) add(home.second, false);
-    for (const auto& [cell, home] : guesses) if (home.first && !homes.count(cell)) add(home.second, false);
+    for (const std::unique_ptr<Herd>& h : herds) if (!h->horses.empty() && h->mood != HOME) add(h->middle(), h->mood == TAME);
+    for (const auto& [cell, home] : homes) if (home.first && !isHere(cell) && !isSettled(cell)) add(home.second, false);
+    for (const auto& [cell, home] : guesses) if (home.first && !homes.count(cell) && !isSettled(cell)) add(home.second, false);
     return sights;
 }
 
@@ -173,12 +282,20 @@ void Herds::update(float dt, glm::vec3 camera, glm::vec3 view, const Player& pla
             w.horse->petted = 0.0f;
             w.known = false;
         }
-        if (herd.mood != TAME) feel(herd, dt, player);
+        if (herd.mood != TAME && herd.mood != HOME) feel(herd, dt, player);
         if (herd.mood == FLEEING) run(herd, dt, player);
         else if (herd.mood == TAME && player.onLand()) follow(herd, dt, player, row);
         else { herd.follows = false; graze(herd, dt, player); }
         if (herd.mood != FLEEING) lead(herd, dt, player);
         for (Wild& w : herd.horses) move(herd, w, dt, player);
+    }
+    for (size_t i = 0; i < herds.size(); ++i){
+        if (!hasArrived(*herds[i], player)) continue;
+        std::unique_ptr<Herd> herd = std::move(herds[i]);
+        herds.erase(herds.begin() + i);
+        bringHome(std::move(herd));
+        arrived = true;
+        break;
     }
 }
 
@@ -300,12 +417,21 @@ void Herds::wander(Herd& herd){
 
 void Herds::graze(Herd& herd, float dt, const Player& player){
     const glm::vec2 here = flat(player.position);
-    if (herd.mood == PEACEFUL && (herd.change -= dt) <= 0.0f) wander(herd);
-    const float comfort = herd.mood == TAME || !player.onLand() ? 0.0f : COMFORT * (1.0f - glm::smoothstep(0.05f, 0.55f, herd.trust));
+    // while they get used to him, they stay where they are
+    const bool curious = player.onLand() && herd.trust > 0.1f && glm::distance(herd.middle(), here) < 50.0f;
+    if (curious && herd.mood == PEACEFUL && glm::distance(herd.home, here) > 32.0f){
+        herd.home = herd.middle();
+        for (Wild& w : herd.horses) if (w.mother < 0 && glm::distance(w.goal, here) > std::max(glm::distance(w.at(), here), 32.0f)) w.going = false;
+    }
+    if (herd.mood == PEACEFUL && !curious && (herd.change -= dt) <= 0.0f) wander(herd);
+    const bool atHome = herd.mood == HOME;
+    const float comfort = herd.mood == TAME || atHome || !player.onLand() ? 0.0f : COMFORT * (1.0f - glm::smoothstep(0.05f, 0.55f, herd.trust));
     for (size_t i = 0; i < herd.horses.size(); ++i){
         Wild& w = herd.horses[i];
         const float distance = glm::distance(w.at(), here);
         w.pause -= dt * (w.going ? 0.0f : 1.0f);
+        if (atHome && !world.pasture.contains(w.at(), 0.0f)){ enter(herd, w, dt); continue; }
+        w.outside = 0.0f;
         // --- he is too close, so it goes some steps away from him
         if (distance < comfort && (!w.going || glm::distance(w.goal, here) < comfort)){
             const glm::vec2 away = (w.at() - here) / std::max(distance, 0.1f);
@@ -328,10 +454,10 @@ void Herds::graze(Herd& herd, float dt, const Player& player){
         if (w.going || w.pause > 0.0f) continue;
         // --- a few steps to better grass
         const bool foal = w.mother >= 0;
-        const glm::vec2 center = foal ? herd.horses[w.mother].at() : herd.home;
+        const glm::vec2 center = foal ? herd.horses[w.mother].at() : atHome ? w.at() : herd.home;
         for (int k = 0; k < 8; ++k){
-            const glm::vec2 p = center + (foal ? random(1.8f, 4.0f) : random(2.0f, 11.0f)) * towards(random(0.0f, glm::two_pi<float>()));
-            bool free = foal ? world.isPassable(p) : world.isMeadow(p);
+            const glm::vec2 p = center + (foal ? random(1.8f, 4.0f) : random(2.0f, atHome ? 15.0f : 11.0f)) * towards(random(0.0f, glm::two_pi<float>()));
+            bool free = atHome ? isGrass(p) : foal ? world.isPassable(p) : world.isMeadow(p);
             for (const Wild& other : herd.horses) free &= &other == &w || (glm::distance(other.at(), p) > 2.2f && glm::distance(other.goal, p) > 2.2f);
             if (!free) continue;
             w.goal = p;
@@ -357,7 +483,7 @@ void Herds::lead(Herd& herd, float dt, const Player& player){
         const glm::vec3 nose = w.horse->getDirection();
         if (player.strokes) w.horse->petted = glm::dot(here - w.at(), glm::vec2(-nose.z, nose.x)) > 0.0f ? 1.0f : -1.0f;
         w.horse->watch = w.horse->wary = 0.0f;
-        if (player.strokes && &w == &first && herd.mood != TAME && (herd.stroked += dt) > WON){
+        if (player.strokes && &w == &first && herd.mood != TAME && herd.mood != HOME && (herd.stroked += dt) > WON){
             herd.mood = TAME;
             herd.trust = 1.0f;
             herd.follows = herd.rests = false;
@@ -365,11 +491,11 @@ void Herds::lead(Herd& herd, float dt, const Player& player){
         herd.comes = false;
         return;
     }
-    if (herd.mood == TAME) return;
+    if (herd.mood == TAME || herd.mood == HOME) return;
     herd.stroked = std::max(herd.stroked - dt, 0.0f);
     // who sits on a horse has to get off first, so it waits a little further away
     const float closest = player.kind == Player::ON_FOOT ? 2.2f : 4.0f;
-    const bool wants = player.onLand() && herd.trust > 0.6f && herd.nervous < 0.2f && distance < 30.0f && std::fabs(horse.getPos().y - player.position.y) < 4.0f;
+    const bool wants = player.onLand() && herd.trust > 0.6f && herd.nervous < 0.2f && distance < 50.0f && std::fabs(horse.getPos().y - player.position.y) < 4.0f;
     herd.comes = wants && (herd.comes ? speed < 2.6f : speed < 0.6f);
     if (!herd.comes) return;
     lookAt(first, player.position, 0.35f);
@@ -632,7 +758,7 @@ const Horse* Herds::friendly(glm::vec2 p, float within) const{
     if (!enabled) return best;
     for (const std::unique_ptr<Herd>& herd : herds) for (const Wild& w : herd->horses){
         // the foals are too small for his hand
-        if (w.mother >= 0 || (herd->mood != TAME && (&w != &herd->horses.front() || herd->trust < 0.5f || herd->mood == FLEEING))) continue;
+        if (w.mother >= 0 || (herd->mood != TAME && herd->mood != HOME && (&w != &herd->horses.front() || herd->trust < 0.5f || herd->mood == FLEEING))) continue;
         const float d = glm::distance(w.at(), p);
         if (d < within){ within = d; best = w.horse.get(); }
     }

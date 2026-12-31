@@ -1,4 +1,5 @@
 #include "trees.h"
+#include "homestead.h"
 #include "track.h"
 #include "endless_terrain.h"
 #include "funcs.h"
@@ -89,8 +90,8 @@ Forest Forest::plant(glm::ivec2 cell, float water, const Village& village){
         tree.look = glm::u8vec4(byte(kind == SPRUCE ? 0.21f + 0.09f * other : 0.30f + 0.09f * turn), byte(color), byte(turn), byte(random(0, 1)));
         Village::measureHorizons(tree.position + Y_AXIS * tree.height * 0.6f, tree.horizons, 7.0f, 1.42f);
 
-        // nothing grows on the railway, or into it
-        bool cut = false;
+        // nothing grows on the railway and the pasture, or into it
+        bool cut = !Homestead::isFree(p, 0.35f * tree.height);
         for (const auto& track : tracks){
             float above = 0.0f;
             const float d = track->distanceTo(p, &above);

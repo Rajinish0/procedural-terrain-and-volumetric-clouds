@@ -17,8 +17,8 @@ uniform float radius, pixel, night, winter;
 
 const int LAND = 0, BOX = 1, DISC = 2; // the others are polygons, their corners are between -1 and 1
 
-const int FIRST[4] = int[4](0, 4, 22, 34);
-const vec2 POLYGONS[34] = vec2[34](
+const int FIRST[6] = int[6](0, 4, 22, 34, 41, 52);
+const vec2 POLYGONS[52] = vec2[52](
     // the arrow of the player
     vec2(0.0, -1.0), vec2(0.82, 0.90), vec2(0.0, 0.48), vec2(-0.82, 0.90),
     // the head of a horse
@@ -27,7 +27,12 @@ const vec2 POLYGONS[34] = vec2[34](
     vec2(-0.66, -0.12), vec2(-0.44, -0.52), vec2(-0.24, -0.70), vec2(-0.20, -0.88),
     // a ship
     vec2(-0.95, 0.15), vec2(-0.55, 0.20), vec2(-0.55, -0.35), vec2(-0.12, -0.35), vec2(-0.12, -0.95), vec2(0.04, -0.95), vec2(0.04, -0.35), vec2(0.22, -0.35),
-    vec2(0.22, 0.20), vec2(0.98, 0.05), vec2(0.62, 0.75), vec2(-0.72, 0.75)
+    vec2(0.22, 0.20), vec2(0.98, 0.05), vec2(0.62, 0.75), vec2(-0.72, 0.75),
+    // a house
+    vec2(0.0, -0.95), vec2(0.95, -0.08), vec2(0.66, -0.08), vec2(0.66, 0.80), vec2(-0.66, 0.80), vec2(-0.66, -0.08), vec2(-0.95, -0.08),
+    // a broken ship that leans to the side
+    vec2(-0.95, -0.12), vec2(-0.30, 0.12), vec2(-0.50, -0.82), vec2(-0.26, -0.92), vec2(0.0, 0.22), vec2(0.20, 0.30), vec2(0.30, 0.10), vec2(0.42, 0.38),
+    vec2(0.95, 0.40), vec2(0.55, 0.88), vec2(-0.58, 0.62)
 );
 
 float toBox(vec2 p, vec2 b){

@@ -17,6 +17,7 @@
 #include "lighting.h"
 #include "deliveries.h"
 #include "route.h"
+#include "savegame.h"
 #include "weather.h"
 #include <interfaces/audio_manager_interface.h>
 
@@ -67,6 +68,9 @@ namespace game {
         // begin in the boat at the nearest pier, as soon as there is one
         void startSailing();
 
+        // goes on where it was the last time, and remembers there what happens from now on
+        void load(const std::string& file);
+
         DayCycle clock;
         Weather weather;
 
@@ -112,6 +116,10 @@ namespace game {
         void playSeaSounds();
         void playLoop(const std::string& file, float volume, float pitch);
         float smoothBrightness() const { return glm::smoothstep(0.0f, 1.0f, brightness); }
+
+        std::string saveFile; // empty: nothing is saved
+        void save() const;
+        void updateStory();
 
         MiniMap map;
         bool showMap = true;

@@ -50,6 +50,7 @@ namespace game {
 		updateSwitching(dt);
 		updateWeather(dt);
 		playSeaSounds();
+		updateStory();
 
 		const glm::vec3 player = params->terrainSystem.getPlayerPos();
 		glm::vec2 p = {player.x, player.z};
@@ -71,6 +72,25 @@ namespace game {
 		mapReach += (reachOfMap() - mapReach) * (1.0f - std::exp(-2.5f * dt));
 
 		this->dropped = false;
+	}
+
+	void Game::load(const std::string& file){
+		saveFile = file;
+		Savegame game;
+		if (game.read(file)) params->terrainSystem.herds.settle(game.herds);
+	}
+
+	void Game::save() const{
+		Savegame game;
+		game.herds = params->terrainSystem.herds.getSettled();
+		if (!saveFile.empty() && !game.write(saveFile)) std::cerr << "Can't write " << saveFile << std::endl;
+	}
+
+	// a herd is at home now
+	void Game::updateStory(){
+		if (!params->terrainSystem.herds.cameHome()) return;
+		if (params->audio) params->audio->playOnce("audio/bell.wav", 0.5f, 0.8f);
+		save();
 	}
 
 	void Game::startSailing(){
@@ -406,6 +426,14 @@ namespace game {
 			}
 		}
 
+		// --- the pasture and the cabin
+		const Homestead& homestead = world.homestead;
+		if (homestead.enabled && map.isOn(Homestead::MEADOW, 60.0f)){
+			const std::vector<glm::vec2>& fence = Homestead::fence();
+			for (size_t i = 0; i + 1 < fence.size(); ++i) map.line(fence[i], fence[i + 1], 0.8f, {0.93f, 0.88f, 0.74f, 1.0f});
+			map.box(Homestead::CABIN, {0.80f, 0.60f}, 5.0f, 6.0f, {0.24f, 0.14f, 0.08f, 1.0f}, 1.35f);
+		}
+
 		// --- who is on the way there
 		if (world.traffic.enabled) for (const Traffic::Ship& s : world.traffic.getShips())
 			map.box(s.position, s.bow(), s.length(), s.width(), {0.97f, 0.97f, 0.95f, 1.0f}, 2.0f);
@@ -423,6 +451,11 @@ namespace game {
 		// his own ones only when he could lose them, otherwise they cover the arrow
 		auto isApart = [&](glm::vec3 p){ return glm::length(map.toMap(flat(p))) > 15.0f; };
 		if (world.boat.isPlaced() && !world.isSailing() && isApart(world.boat.getPos())) map.badge(flat(world.boat.getPos()), MiniMap::SHIP, paper, ink, false);
+		if (homestead.enabled){
+			if (isApart({Homestead::WRECK.x, 0.0f, Homestead::WRECK.y})) map.badge(Homestead::WRECK, MiniMap::WRECK, glm::vec3(0.62f, 0.60f, 0.55f), ink, false);
+			// he has to know the way when he leads a herd
+			if (isApart({Homestead::MEADOW.x, 0.0f, Homestead::MEADOW.y})) map.badge(Homestead::MEADOW, MiniMap::HOUSE, paper, ink, world.herds.isFollowed());
+		}
 		// the wild horses, or at least the direction to the nearest ones
 		std::vector<Herds::Sight> herds = world.herds.findAround(player, 1200.0f);
 		std::sort(herds.begin(), herds.end(), [&](const Herds::Sight& a, const Herds::Sight& b){ return glm::distance(a.position, player) > glm::distance(b.position, player); });
@@ -466,6 +499,10 @@ namespace game {
 		ImGui::Checkbox("Show Target Village", &showTarget);
 		ImGui::Checkbox("Map", &showMap);
 		ImGui::SliderFloat("Minutes per Day", &clock.minutesPerDay, 1.0f, 60.0f);
+		if (!params->terrainSystem.herds.getSettled().empty() && ImGui::Button("Let the Horses Go")){
+			params->terrainSystem.herds.release();
+			save();
+		}
 	}
 
 }

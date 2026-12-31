@@ -70,6 +70,7 @@ static void run(Window& window){
 	auto gameParams = std::make_shared<game::GameParameters>(textRenderer, airplane, camera, world, clouds);
 	gameParams->audio = audio;
 	game::Game game(gameParams);
+	game.load("savegame.txt");
 	game.startSailing(); // B changes to the airplane
 	game.clock.setHours(REngine::START_HOUR);
 
