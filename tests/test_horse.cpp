@@ -58,6 +58,25 @@ TEST(HorseModel, MissingFileIsEmpty){
     EXPECT_TRUE(HorseModel::load("../models/horse/nothing.mesh").bones.empty());
 }
 
+TEST(HorsePlace, OnlyWhereItCanRoam){
+    auto big = [](glm::vec2 p){ return WATER + 12.0f - 0.05f * glm::length(p); };
+    auto island = [](glm::vec2 p){ return WATER + 2.0f - 0.05f * glm::length(p); };              // 40 m to the beach
+    auto crater = [](glm::vec2 p){ return WATER + 3.0f + 40.0f * glm::smoothstep(50.0f, 70.0f, glm::length(p)); }; // cliffs around it
+    Horse::Cells closed;
+    EXPECT_TRUE(Horse(DIRECTORY, WATER, big).canRoam({0, 0}, closed));
+    EXPECT_TRUE(closed.empty());
+    for (const std::function<float(glm::vec2)>& land : {std::function<float(glm::vec2)>(island), std::function<float(glm::vec2)>(crater)}){
+        const Horse horse(DIRECTORY, WATER, land);
+        closed.clear();
+        EXPECT_TRUE(horse.canStand({0, 0}));
+        EXPECT_FALSE(horse.canRoam({0, 0}, closed));
+        EXPECT_GT(closed.size(), 50u);
+        EXPECT_FALSE(horse.canRoam({12, 6}, closed)); // known by now
+    }
+    closed.clear();
+    EXPECT_TRUE(Horse(DIRECTORY, WATER, crater).canRoam({120, 0}, closed)); // outside of it
+}
+
 TEST(HorsePose, SpeedDecidesTheGait){
     Horse horse(DIRECTORY, WATER, meadow);
     horse.place({0, 0}, 0);

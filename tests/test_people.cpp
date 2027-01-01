@@ -148,20 +148,21 @@ TEST(People, GoHomeAtNight){
     EXPECT_GE(s.people.count(), day / 2);
 }
 
-TEST(People, WaveWhenThePlayerComes){
+TEST(People, OnlyWaveBack){
     Scene s;
     ASSERT_GE(s.people.count(), 4);
     bool waved = false;
-    for (int i = 0; i < 3 && !waved; ++i){
+    auto look = [&]{ s.people.forEach([&](const People::Person& p){ waved |= p.pose.isWaving(); }); };
+    for (int i = 0; i < 3; ++i){
         // in front of somebody
         s.people.forEach([&](const People::Person& p){
             if (p.doing == People::ENTERING) return;
             const glm::vec2 at = p.at() + glm::vec2(std::sin(p.body.heading), -std::cos(p.body.heading)) * 5.0f;
             s.player.position = {at.x, p.body.position.y, at.y};
         });
-        s.run(12.0f, [&]{ s.people.forEach([&](const People::Person& p){ waved |= p.pose.isWaving(); }); });
+        s.run(8.0f, look);
     }
-    EXPECT_TRUE(waved);
+    EXPECT_FALSE(waved);
 }
 
 TEST(People, TurnAroundWhenTheyAreGreeted){
@@ -177,6 +178,16 @@ TEST(People, TurnAroundWhenTheyAreGreeted){
     s.run(1.0f);
     s.player.greets = false;
     bool waved = false;
+    s.run(4.0f, [&]{ waved |= one->pose.isWaving(); });
+    EXPECT_TRUE(waved);
+    // and the next time again, without a long pause
+    s.run(3.0f);
+    ASSERT_FALSE(one->pose.isWaving());
+    s.player.position = glm::vec3(one->at().x + 3.0f, one->body.position.y, one->at().y);
+    s.player.greets = true;
+    s.run(1.0f);
+    s.player.greets = false;
+    waved = false;
     s.run(4.0f, [&]{ waved |= one->pose.isWaving(); });
     EXPECT_TRUE(waved);
 }
@@ -199,14 +210,15 @@ namespace {
     }
 }
 
-TEST(Riders, ComeCloseAndGreet){
+TEST(Riders, ComeCloseAndWaveBack){
     Riders riders(HORSE, WATER, meadow(), 3);
     People::Player player;
     player.position = {0.0f, 10.0f, 0.0f};
     player.half = 1.1f;
     float closest = 1e9f, fastest = 0.0f;
-    bool waved = false;
+    bool waved = false, before = false;
     for (float t = 0.0f; t < 240.0f; t += FRAME){
+        player.greets = t > 120.0f && std::fmod(t, 4.0f) < 1.1f;
         riders.update(FRAME, player, {0.0f, -1.0f}, 2);
         ASSERT_LE(riders.getRiders().size(), 2u);
         for (Riders::Rider& r : riders.getRiders()){
@@ -214,12 +226,13 @@ TEST(Riders, ComeCloseAndGreet){
             const float away = glm::length(glm::vec2(p.x, p.z));
             closest = std::min(closest, away);
             fastest = std::max(fastest, r.horse->getSpeed());
-            waved |= r.horse->getPose().isWaving();
+            (t < 120.0f ? before : waved) |= r.horse->getPose().isWaving();
             ASSERT_GT(away, 0.9f) << "not into the player";
         }
     }
     EXPECT_LT(closest, 30.0f);
     EXPECT_LT(fastest, 6.0f);
+    EXPECT_FALSE(before);
     EXPECT_TRUE(waved);
 }
 

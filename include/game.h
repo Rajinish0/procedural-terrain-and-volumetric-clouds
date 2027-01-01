@@ -114,7 +114,7 @@ namespace game {
         void updatePaused(float dt);
         float volume = 1.0f, engineVolume = 1.0f; // engineVolume: of the buggies
         float sinceCrash = 1.0f, sinceBang = 1.0f;
-        bool starting = false, rainKeyDown = false, winterKeyDown = false, climbKeyDown = false, whistleKeyDown = false, petKeyDown = false;
+        bool starting = false, rainKeyDown = false, winterKeyDown = false, climbKeyDown = false, gunKeyDown = false, whistleKeyDown = false, petKeyDown = false;
         std::set<std::string> loops; // the endless sounds that have been started
         float startTime = 0.0f;
         void updateStart(float dt);
@@ -122,6 +122,10 @@ namespace game {
         void playSeaSounds();
         void playLoop(const std::string& file, float volume, float pitch);
         void playRaceSounds();
+        void playGunSounds();
+        void drawAimDot(float width, float height);
+        std::unique_ptr<Shader> dotShader;
+        GLuint dotVAO = 0;
         float smoothBrightness() const { return glm::smoothstep(0.0f, 1.0f, brightness); }
 
         std::string saveFile; // empty: nothing is saved

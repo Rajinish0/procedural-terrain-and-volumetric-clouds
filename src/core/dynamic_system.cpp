@@ -14,6 +14,7 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
         traffic(waterHeight, [this, waterHeight](glm::vec2 p){ return railway.isPier(p, 3.0f) ? 0.0f : waterHeight - Village::height(p, 6); }),
         railway(waterHeight),
         people("models/people", waterHeight, worldOfPeople()), riders("models/horse", waterHeight, worldOfRiders()), herds("models/horse", waterHeight, worldOfHerds()),
+        targets({[this](glm::ivec2 cell){ return villages.enabled ? villages.find(cell) : nullptr; }, [](glm::vec2 p){ return Village::height(p); }, [this](glm::vec3 p){ return isSunlit(p); }}),
         seaLife(waterHeight, [waterHeight](glm::vec2 p){ return waterHeight - Village::height(p, 5); }),
         camera(camera), airplane(airplane), shader(shader), normalShader(normalShader), airplaneShader(airplaneShader), waterShader(waterShader),
         noiseTexture(funcs::genNoiseTexture()), water(waterShader, waterHeight, noiseTexture)
@@ -23,7 +24,7 @@ DynamicSystem::DynamicSystem(Camera& camera, Shader& shader, Shader& normalShade
 
             ground.create();
 
-            for (Shader* s : {&shader, &farTerrainShader, &tunnelTerrainShader, &grassShader, &rockShader, &horseShader, &railwayShader, &homesteadShader, &raceShader}){
+            for (Shader* s : {&shader, &farTerrainShader, &tunnelTerrainShader, &grassShader, &rockShader, &horseShader, &railwayShader, &homesteadShader, &raceShader, &targetsShader}){
                 s->use();
                 s->setFloat("maxHeight", maxHeight);
                 s->setFloat("waterHeight", waterHeight);
@@ -47,9 +48,12 @@ void DynamicSystem::update(float dt){
     if (isSailing()) boat.moveCamera(camera, window, dt);
     moveHorse(dt);
     moveGaucho(dt);
+    horse.riderHidden = gaucho.isDrawn();
+    horse.reinsAt = gaucho.getReins();
     moveBuggy(dt);
     movePeople(dt);
     moveHerds(dt);
+    if (!waiting) targets.update(dt, camera.position, camera.direction);
     updateWake(dt);
     birds.update(dt, getPlayerPos(), storm > 0.4f ? -1.0f : sunHeight); // they don't like rain
     updateCameraVelocity(dt);
@@ -70,6 +74,7 @@ void DynamicSystem::update(float dt){
 }
 
 void DynamicSystem::updatePaused(float dt){
+    triggerDown = true; // a click in the menu isn't a shot
     waveTime = std::fmod((float)glfwGetTime(), 1000.0f);
     rain.update(dt, waveTime, glm::vec3(0.0f));
 }
@@ -98,6 +103,7 @@ void DynamicSystem::findObstacles(glm::vec3 position, float around, std::vector<
     railway.findObstacles(position, around, obstacles);
     railway.findRailings(position, obstacles);
     homestead.findObstacles(here, around, obstacles);
+    targets.findObstacles(here, around, obstacles);
     race.findObstacles(here, around, obstacles, false);
     if (buggy.isPlaced() && !isDriving() && glm::distance(position, buggy.getPos()) < around + 2.0f){
         const glm::vec2 at(buggy.getPos().x, buggy.getPos().z), nose = 0.85f * glm::vec2(buggy.getDirection().x, buggy.getDirection().z);
@@ -215,7 +221,8 @@ void DynamicSystem::greet(){
     if (!isRiding() || greeting < 2.5f) return;
     greeting = 0.0f;
     if (gaucho.isOnFoot()) gaucho.getPose().wave();
-    else horse.getPose().wave();
+    else if (!gaucho.isArmed()) horse.getPose().wave();
+    else greeting = 2.5f; // not with the revolver in his hand
 }
 
 void DynamicSystem::movePeople(float dt){
@@ -270,8 +277,10 @@ void DynamicSystem::moveHorse(float dt){
     horse.update(dt);
     horse.covered = railway.inTunnel(horse.getPos() + Y_AXIS) > 0.0f;
     if (horse.ridden){
-        horse.moveCamera(camera, window, dt);
+        if (window) readMouse();
+        horse.moveCamera(camera, window, dt, gaucho.getAim());
         railway.confine(horse.getPos() + Y_AXIS * 1.95f, camera.position);
+        rideWithGun(dt);
     }
 
     HorsePose& pose = horse.getPose();
@@ -306,7 +315,7 @@ void DynamicSystem::climb(){
 
 void DynamicSystem::pet(){
     if (!isRiding()) return;
-    if (!gaucho.isOnFoot()) horse.getPose().pat();
+    if (!gaucho.isOnFoot()){ if (!gaucho.isArmed()) horse.getPose().pat(); }
     else {
         const glm::vec3 p = gaucho.getPos();
         const Horse* other = gaucho.getState() == Gaucho::PETTING ? stroked : herds.friendly({p.x, p.z}, Gaucho::CLOSE + 1.0f);
@@ -385,6 +394,8 @@ void DynamicSystem::moveGaucho(float dt){
     }
     else herds.findObstacles({position.x, position.z}, 5.0f, gaucho.obstacles);
     if (window) gaucho.readKeys(window, camera);
+    if (window) readMouse();
+    aim(dt);
     gaucho.update(dt, stroked ? *stroked : horse);
     gaucho.covered = railway.inTunnel(gaucho.getPos() + Y_AXIS) > 0.0f;
     if (!gaucho.isOnFoot()){ // he sits in the saddle again
@@ -397,6 +408,8 @@ void DynamicSystem::moveGaucho(float dt){
     homestead.findWalls({position.x, position.z}, houses);
     gaucho.moveCamera(camera, window, dt, houses);
     railway.confine(gaucho.getPos() + Y_AXIS * 1.5f, camera.position);
+    camera.setZoom(1.0f + 0.5f * glm::smoothstep(0.0f, 1.0f, gaucho.getAim()));
+    shoot();
 
     GauchoPose::Step step;
     const glm::vec3 nose = gaucho.getDirection();
@@ -404,12 +417,185 @@ void DynamicSystem::moveGaucho(float dt){
         stepOn(step.position, glm::vec2(nose.x, nose.z) * gaucho.getSpeed(), step.strength, 0.0f, true, gaucho.getGroundNormal());
 }
 
+// ------------------------------------------------------------------------- the revolver
+
+// At a gallop everything moves a lot between two pictures. So he aims after the horse and the camera have moved
+void DynamicSystem::rideWithGun(float dt){
+    aim(dt);
+    gaucho.updateInSaddle(dt, horse);
+    camera.setZoom(1.0f + 0.5f * glm::smoothstep(0.0f, 1.0f, gaucho.getAim()));
+    shoot();
+}
+
+void DynamicSystem::switchGun(){
+    if (!isRiding() || !gaucho.takeGun(!gaucho.isArmed())) return;
+    if (gaucho.isArmed()) gunSounds.push_back({GunSound::TAKE, getPlayerPos() + Y_AXIS});
+    wantsShot = 0.0f;
+}
+
+void DynamicSystem::aimGun(bool aiming, bool trigger){
+    wantsAim = aiming;
+    if (trigger && isRiding()){
+        // the first click only takes it out
+        if (gaucho.isArmed()) wantsShot = 0.6f;
+        else switchGun();
+    }
+}
+
+void DynamicSystem::readMouse(){
+    // the click that brings the window to the front isn't a shot
+    if (!glfwGetWindowAttrib(window, GLFW_FOCUSED)){ triggerDown = true; return aimGun(false, false); }
+    const bool left = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+    aimGun(glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS, left && !triggerDown);
+    triggerDown = left;
+}
+
+// where the dot in the middle of the picture is
+void DynamicSystem::aim(float dt){
+    wantsShot = std::max(wantsShot - dt, 0.0f);
+    inTheWay = false;
+    if (!gaucho.isArmed() || (!wantsAim && wantsShot <= 0.0f)) return;
+    // nothing between the camera and him
+    const glm::vec3 shoulder = isOnFoot() ? gaucho.getShoulder() : horse.getPos() + Y_AXIS * 2.19f;
+    const glm::vec3 from = camera.position + camera.direction * std::max(glm::dot(shoulder - camera.position, camera.direction) + 0.45f, 0.0f);
+    const Shot shot = trace(from, camera.direction);
+    inTheWay = shot.what == Shot::LIVING;
+    aimAt = from + camera.direction * std::max(shot.distance, 2.0f);
+    // not through his own horse, and not behind his back
+    if (!isOnFoot()){
+        const float heading = horse.getBody().heading;
+        const glm::vec3 hand = Gaucho::handAt(heading, shoulder, glm::normalize(aimAt - shoulder)), way = glm::normalize(aimAt - hand);
+        inTheWay = inTheWay || horse.isInTheWay(hand, way) || !Gaucho::canReach(heading, way);
+    }
+    gaucho.aim(aimAt, !inTheWay);
+}
+
+DynamicSystem::Shot DynamicSystem::trace(glm::vec3 from, glm::vec3 way) const{
+    Shot shot;
+    auto hit = [&](Shot::What what, float distance){ if (distance < shot.distance){ shot.what = what; shot.distance = distance; } };
+
+    // --- the ground and the water
+    if (way.y < -1e-4f && from.y > waterHeight) hit(Shot::WATER, (waterHeight - from.y) / way.y);
+    float before = 0.0f;
+    for (float t = 0.0f; t < shot.distance;){
+        const glm::vec3 p = from + way * t;
+        const float above = p.y - Village::height({p.x, p.z});
+        if (above < 0.0f){
+            for (int i = 0; i < 8; ++i){
+                const float middle = 0.5f * (before + t);
+                const glm::vec3 q = from + way * middle;
+                (q.y < Village::height({q.x, q.z}) ? t : before) = middle;
+            }
+            const glm::vec3 q = from + way * t;
+            const float r = 0.5f, slope = glm::length(glm::vec2(Village::height({q.x + r, q.z}) - Village::height({q.x - r, q.z}), Village::height({q.x, q.z + r}) - Village::height({q.x, q.z - r})));
+            hit(slope > 0.85f ? Shot::STONE : Shot::EARTH, t);
+            break;
+        }
+        before = t;
+        t += glm::clamp(above * 0.6f, 0.12f, 4.0f);
+    }
+
+    // --- bottles, cans and their fence
+    const Targets::Hit target = targets.trace(from, way, shot.distance);
+    if (target.what != Targets::Hit::NOTHING){
+        hit(target.what == Targets::Hit::BOARD ? Shot::WOOD : Shot::THING, target.distance);
+        shot.target = target;
+    }
+
+    // --- what stands around. It is only known from above, so it is as high as the usual ones
+    const float level = std::max(glm::length(glm::vec2(way.x, way.z)), 1e-3f);
+    const glm::vec2 start(from.x, from.z), ahead = glm::vec2(way.x, way.z) / level;
+    std::vector<Boat::Obstacle> found;
+    auto check = [&](Shot::What what, float height, float more){
+        for (Boat::Obstacle& o : found){
+            o.radius += more;
+            const float t = Revolver::reach(start, ahead, o);
+            if (t < 0.0f || t / level >= shot.distance) continue;
+            const float y = from.y + way.y * t / level, ground = std::max(Village::height(0.5f * (o.a + o.b)), waterHeight);
+            if (y < ground + height) hit(what, t / level);
+        }
+        found.clear();
+    };
+    const float around = 18.0f;
+    for (float t = 12.0f; t - around < shot.distance * level && t < Revolver::REACH; t += 30.0f){
+        const glm::vec2 q = start + ahead * t;
+        const glm::vec3 p(q.x, from.y + way.y * t / level, q.y);
+        villages.findHouses(q, found);
+        check(Shot::WOOD, 6.0f, 0.0f);
+        trees.findTrunks(q, around, found);
+        check(Shot::WOOD, 7.0f, 0.0f);
+        rocks.findBoulders(q, around, found);
+        for (const Boat::Obstacle& o : std::vector<Boat::Obstacle>(found)){ found = {o}; check(Shot::STONE, 1.3f * o.radius, 0.0f); }
+        railway.findObstacles(p, around, found);
+        homestead.findObstacles(q, around, found);
+        race.findObstacles(q, around, found, false);
+        check(Shot::WOOD, 1.8f, 0.0f);
+    }
+
+    // --- everybody else, with some room around them
+    findLiving(from, Revolver::REACH, found);
+    race.findObstacles(start, Revolver::REACH, found, true);
+    const glm::vec2 self(gaucho.getPos().x, gaucho.getPos().z);
+    found.erase(std::remove_if(found.begin(), found.end(), [&](const Boat::Obstacle& o){ return isOnFoot() && o.a == self && o.b == self; }), found.end());
+    check(Shot::LIVING, 3.2f, 0.25f);
+
+    shot.at = from + way * shot.distance;
+    return shot;
+}
+
+void DynamicSystem::shoot(){
+    Revolver& revolver = gaucho.revolver;
+    if (!gaucho.isArmed()) return;
+    if (wantsShot > 0.0f && revolver.getRounds() <= 0 && revolver.load()) gunSounds.push_back({GunSound::LOAD, gaucho.getShoulder()});
+    if (wantsShot <= 0.0f || inTheWay || !gaucho.isReady()) return;
+    const glm::mat4 gun = gaucho.getGun();
+    const glm::vec3 muzzle(gun * glm::vec4(Revolver::MUZZLE, 1.0f)), way = glm::normalize(aimAt - muzzle);
+    const Shot shot = trace(muzzle, way);
+    if (shot.what == Shot::LIVING || (!isOnFoot() && horse.isInTheWay(muzzle, way)) || !revolver.pull(true)) return;
+    wantsShot = 0.0f;
+    gunSounds.push_back({GunSound::SHOT, muzzle});
+    for (int i = 0; i < 3; ++i) seaLife.smoke(muzzle + way * (0.08f + 0.10f * i), way * (2.6f - 0.5f * i), 0.5f);
+    herds.scare({muzzle.x, muzzle.z}, 230.0f);
+    birds.scare(muzzle);
+
+    const glm::vec3 back = -way * 0.8f;
+    if (shot.what == Shot::THING) targets.shoot(shot.target, shot.at, way);
+    else if (shot.what == Shot::WATER){
+        for (int i = 0; i < 3; ++i) seaLife.step({shot.at.x, waterHeight + 0.02f, shot.at.z}, {way.x, way.z}, 1.0f, true);
+        gunSounds.push_back({GunSound::WATER, shot.at});
+    }
+    else if (shot.what == Shot::EARTH){
+        for (int i = 0; i < 3; ++i) seaLife.dust(shot.at + Y_AXIS * 0.05f, {back.x, back.z}, 0.5f);
+        gunSounds.push_back({GunSound::EARTH, shot.at});
+    }
+    else if (shot.what != Shot::NOTHING){
+        for (int i = 0; i < 4; ++i) seaLife.smoke(shot.at - way * 0.05f, back, 0.8f);
+        gunSounds.push_back({shot.what == Shot::STONE ? GunSound::STONE : GunSound::WOOD, shot.at});
+    }
+    if (isOnFoot()) gaucho.kickCamera();
+    else horse.kickCamera();
+}
+
+// for a moment there is fire in front of it
+void DynamicSystem::burnPowder(){
+    if (!isRiding() || !gaucho.isArmed() || gaucho.revolver.sinceShot() > 0.045f) return;
+    const glm::mat4 gun = gaucho.getGun();
+    seaLife.flame(glm::vec3(gun * glm::vec4(Revolver::MUZZLE, 1.0f)), -glm::normalize(glm::vec3(gun[2])), 0.075f);
+}
+
+bool DynamicSystem::hear(GunSound& sound){
+    if (gunSounds.empty()) return false;
+    sound = gunSounds.back();
+    gunSounds.pop_back();
+    return true;
+}
+
 void DynamicSystem::findLiving(glm::vec3 p, float around, std::vector<Boat::Obstacle>& obstacles) const{
     const glm::vec2 here(p.x, p.z);
     people.findObstacles(here, around, obstacles);
     riders.findObstacles(here, around, obstacles);
     herds.findObstacles(here, around, obstacles);
-    if (horse.isPlaced() && glm::distance(horse.getPos(), p) < around + 2.0f){
+    if (horse.isPlaced() && (!isRiding() || isOnFoot()) && glm::distance(horse.getPos(), p) < around + 2.0f){
         const glm::vec3 q = horse.getPos(), nose = horse.getDirection();
         obstacles.push_back({{q.x + nose.x, q.z + nose.z}, {q.x - nose.x, q.z - nose.z}, 0.40f});
     }
@@ -478,10 +664,16 @@ bool DynamicSystem::hear(HoofSound& sound){
     return true;
 }
 
+// where he can ride to other places, and not only around on a small island or between cliffs
+bool DynamicSystem::findMeadow(glm::vec2 from, glm::vec2& place, float& heading) const{
+    return findPasture(from, place, heading, true) || findPasture(from, place, heading);
+}
+
 // The nearest meadow or beach where nothing is in the way
-bool DynamicSystem::findPasture(glm::vec2 from, glm::vec2& place, float& heading) const{
+bool DynamicSystem::findPasture(glm::vec2 from, glm::vec2& place, float& heading, bool roomy) const{
     std::vector<Boat::Obstacle> around;
-    for (float r = 3.0f; r < 420.0f; r += 2.0f + r * 0.03f){
+    Horse::Cells closed;
+    for (float r = 3.0f; r < (roomy ? 700.0f : 420.0f); r += 2.0f + r * 0.03f){
         const int count = std::max((int)(r * 1.2f), 8);
         for (int i = 0; i < count; ++i){
             const float a = glm::two_pi<float>() * i / count;
@@ -497,6 +689,7 @@ bool DynamicSystem::findPasture(glm::vec2 from, glm::vec2& place, float& heading
             homestead.findObstacles(p, 2.0f, around);
             race.findObstacles(p, 3.0f, around, true);
             if (!around.empty()) continue;
+            if (roomy && (Homestead::isInside(p) != Homestead::isInside(from) || !horse.canRoam(p, closed))) continue;
             // it looks away from the water, over the land
             const float d = 14.0f;
             const glm::vec2 up(Village::height(p + glm::vec2(d, 0.0f), 5) - Village::height(p - glm::vec2(d, 0.0f), 5),
@@ -565,6 +758,13 @@ void DynamicSystem::updateSeaLife(float dt){
         else seaLife.addSound({SeaLife::Sound::SPLASH, s.position, std::min(0.25f + 0.9f * s.strength, 1.0f)});
     }
 
+    // on land it throws up the earth
+    if (isFlying() && airplane.floats.sinceLand() < 0.1f){
+        const glm::vec3 v = airplane.getLinearVel(), p = airplane.getPos() - Y_AXIS * (Floats::KEEL - 0.15f) - airplane.getDirection() * 1.5f;
+        const float speed = glm::length(v);
+        if (speed > 4.0f && std::rand() < RAND_MAX * std::min(dt * 24.0f, 1.0f)) seaLife.dust(p, 0.25f * glm::vec2(v.x, v.z), std::min(speed / 22.0f, 1.0f));
+    }
+    burnPowder();
     if (isDriving()) burnExhaust(buggy, dt);
     if (race.enabled) for (const Race::Driver& d : race.getDrivers()) if (d.car.isPlaced() && glm::distance(d.car.getPos(), camera.position) < 90.0f) burnExhaust(d.car, dt);
 }
@@ -606,7 +806,7 @@ bool DynamicSystem::setVehicle(Vehicle next){
     else if (next == HORSE){
         if (!horse.isPlaced() || away(horse.getPos()) > 120.0f){
             trees.open = true; // the forests are too thick for a horse
-            if (!findPasture(here, p, heading)){ trees.open = false; return false; }
+            if (!findMeadow(here, p, heading)){ trees.open = false; return false; }
             horse.place(p, heading);
         }
         horse.resetCamera();
@@ -616,7 +816,7 @@ bool DynamicSystem::setVehicle(Vehicle next){
         if (!buggy.isPlaced() || away(buggy.getPos()) > 120.0f){
             trees.open = true;
             if (race.findStart(here, TO_RACE, p, heading)) heading = glm::degrees(heading);
-            else if (!findPasture(here, p, heading)){ trees.open = isRiding(); return false; }
+            else if (!findMeadow(here, p, heading)){ trees.open = isRiding(); return false; }
             buggy.place(p, heading);
         }
         // the horse doesn't wait in the middle of the track
@@ -629,6 +829,8 @@ bool DynamicSystem::setVehicle(Vehicle next){
     gaucho.ride();
     wantsOff = called = false;
     stroked = nullptr;
+    wantsShot = 0.0f;
+    camera.setZoom(1.0f);
     water.wake.stop();
     vehicle = next;
     trees.open = isRiding() || isDriving();
@@ -638,7 +840,7 @@ bool DynamicSystem::setVehicle(Vehicle next){
 // ------------------------------------------------------------------------- drawing
 
 void DynamicSystem::setLighting(const Lighting& lighting){
-    for (Shader* s : {&shader, &farTerrainShader, &tunnelTerrainShader, &airplaneShader, &waterShader, &birdShader, &villageShader, &villageShadowShader, &treeShader, &treeShadowShader, &rockShader, &grassShader, &boatShader, &horseShader, &animalShader, &sprayShader, &railwayShader, &smokeShader, &homesteadShader, &raceShader}){
+    for (Shader* s : {&shader, &farTerrainShader, &tunnelTerrainShader, &airplaneShader, &waterShader, &birdShader, &villageShader, &villageShadowShader, &treeShader, &treeShadowShader, &rockShader, &grassShader, &boatShader, &horseShader, &animalShader, &sprayShader, &railwayShader, &smokeShader, &homesteadShader, &raceShader, &targetsShader}){
         s->use();
         lighting.apply(*s);
     }
@@ -701,6 +903,11 @@ void DynamicSystem::drawShadow(){
             horseShader.setMatrix("proj", proj);
             if (both) horse.draw(horseShader);
             gaucho.draw(horseShader);
+            if (!gaucho.isArmed()) return;
+            setViewAndShadows(targetsShader, true);
+            targetsShader.setMatrix("view", view);
+            targetsShader.setMatrix("proj", proj);
+            gaucho.drawGun(targetsShader);
         });
         return;
     }
@@ -816,8 +1023,8 @@ void DynamicSystem::drawHorse(bool reflected){
         light(horse.getPos());
         horse.draw(horseShader);
     }
-    if (isOnFoot()){
-        light(gaucho.getPos());
+    if (isRiding() && gaucho.isDrawn()){
+        light(getPlayerPos());
         gaucho.draw(horseShader);
     }
 }
@@ -886,6 +1093,21 @@ void DynamicSystem::drawAnimals(bool reflected){
     seaLife.draw(animalShader, [this](glm::vec3 p){ return isSunlit(p); });
 }
 
+// The glass is transparent, so everything on land has to be there already
+void DynamicSystem::drawTargets(bool reflected){
+    const bool gun = isRiding() && gaucho.isArmed();
+    if (!gun && targets.getStands().empty() && targets.getShards().empty()) return;
+    setViewAndShadows(targetsShader, reflected);
+    ground.bind(targetsShader);
+    if (gun){
+        targetsShader.setFloat("sunlit", isSunlit(getPlayerPos() + Y_AXIS * 1.5f));
+        railway.light(targetsShader, getPlayerPos() + Y_AXIS);
+        gaucho.drawGun(targetsShader);
+    }
+    targetsShader.setFloat("underground", 0.0f);
+    targets.draw(targetsShader, camera.getProj() * camera.getView(), camera.position, reflected);
+}
+
 void DynamicSystem::drawCrates(bool reflected){
     if (crates.empty()) return;
     setView(airplaneShader, reflected);
@@ -934,6 +1156,7 @@ void DynamicSystem::draw(FrameBuffer& fbo){
     bool changed = rocks.update(camera.position, villages);
     changed |= railway.changed(camera.position);
     changed |= race.changed();
+    changed |= targets.changed();
     treeShadowShader.use();
     trees.drawShadows(treeShadowShader, camera.direction, sunDirection, changed, [this](const glm::mat4& viewProj){
         rockShadowShader.use();
@@ -952,6 +1175,10 @@ void DynamicSystem::draw(FrameBuffer& fbo){
         raceShadowShader.setMatrix("view", glm::mat4(1.0f));
         raceShadowShader.setMatrix("proj", viewProj);
         race.drawShadows(raceShadowShader, viewProj);
+        targetsShadowShader.use();
+        targetsShadowShader.setMatrix("view", glm::mat4(1.0f));
+        targetsShadowShader.setMatrix("proj", viewProj);
+        targets.drawShadows(targetsShadowShader, viewProj);
     });
 
     auto drawWorld = [this](bool reflected){
@@ -969,6 +1196,7 @@ void DynamicSystem::draw(FrameBuffer& fbo){
         drawTraffic(reflected);
         drawRailway(reflected);
         drawAnimals(reflected);
+        drawTargets(reflected);
     };
 
     water.drawReflection(camera, fbo, [&]{
@@ -1017,6 +1245,7 @@ void DynamicSystem::addSettings(Menu& menu)
     page.toggle("Other riders", &riders.enabled);
     page.toggle("Wild horses", &herds.enabled);
     page.toggle("Races", &race.enabled);
+    page.toggle("Bottles and cans", &targets.enabled);
     page.toggle("Trains", &railway.enabled);
     page.toggle("Other boats", &traffic.enabled);
     page.toggle("Whales and dolphins", &seaLife.enabled);

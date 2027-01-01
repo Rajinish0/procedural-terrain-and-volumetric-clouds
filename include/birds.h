@@ -38,6 +38,9 @@ public:
     // sunHeight is the sine of its elevation, the birds leave when it gets low
     void update(float dt, glm::vec3 airplane, float sunHeight);
 
+    // a loud bang: they fly up and away from it
+    void scare(glm::vec3 from);
+
     // the shader has to be in use, with its matrices set
     void draw();
 
@@ -61,6 +64,8 @@ private:
         float fade = 0.0f;     // the birds grow and shrink far away, so they don't pop up
         float heading = 0.0f, turn = 0.0f;
         float clearance = 0.0f; // how high it flies above the ground
+        float scared = 0.0f;    // seconds
+        glm::vec2 danger = glm::vec2(0.0f);
         float bedtime = 0.0f;   // it leaves when the sun is lower than that
     };
 

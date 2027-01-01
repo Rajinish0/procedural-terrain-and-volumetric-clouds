@@ -121,6 +121,8 @@ public:
     void release();
     // true once after a herd has come home
     bool cameHome(){ const bool came = arrived; arrived = false; return came; }
+    // a loud bang: the wild ones run away from it
+    void scare(glm::vec2 from, float within);
     // does one follow him now?
     bool isFollowed() const;
 

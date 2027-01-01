@@ -447,6 +447,72 @@ TEST_F(AirplaneTest, HandsPackagesOverOnTheWater) {
     EXPECT_TRUE(airplane.getPackets().empty());
 }
 
+// --- land
+namespace {
+    const float LAND = 10.0f;
+    float keelAbove(const Airplane& a, const std::function<float(glm::vec2)>& ground) {
+        return a.getPos().y - ground({a.getPos().x, a.getPos().z});
+    }
+}
+
+TEST_F(AirplaneTest, NeverGetsBelowTheGround) {
+    // a meadow, a mountain, a cliff and hills, and the plane dives into each of them
+    const std::function<float(glm::vec2)> lands[] = {
+        [](glm::vec2) { return LAND; },
+        [](glm::vec2 p) { return LAND + std::max(-p.y - 60.0f, 0.0f) * 0.7f; },
+        [](glm::vec2 p) { return LAND + 90.0f * glm::smoothstep(60.0f, 85.0f, -p.y); },
+        [](glm::vec2 p) { return LAND + 14.0f * std::sin(p.x * 0.05f) * std::sin(p.y * 0.06f); }};
+    for (bool realistic : {true, false}) for (float fps : {20.0f, 60.0f}) for (const auto& land : lands) for (float push : {-1.0f, 0.0f}) {
+        Airplane airplane = createAirplane();
+        airplane.flight.realistic = realistic;
+        airplane.floats.water.height = 0.0f;
+        airplane.floats.water.depth = [land](glm::vec2 p) { return -land(p); };
+        airplane.setPos({3.0f, LAND + 26.0f, 30.0f});
+        float fastest = 0.0f;
+        for (int i = 0; i < (int)(25.0f * fps); ++i) {
+            airplane.steer(push, 0.0f, 0.0f, 1.0f);
+            airplane.update(1.0f / fps);
+            ASSERT_TRUE(std::isfinite(glm::length(airplane.getPos())));
+            ASSERT_GT(keelAbove(airplane, land), 0.85f) << "realistic " << realistic << " at " << i / fps;
+            fastest = std::max(fastest, glm::length(airplane.getLinearVel()));
+        }
+        EXPECT_LT(fastest, 90.0f);
+    }
+}
+
+TEST_F(AirplaneTest, LandsOnAMeadowAndTakesOffAgain) {
+    Airplane airplane = createAirplane();
+    airplane.floats.water.height = 0.0f;
+    airplane.floats.water.depth = [](glm::vec2) { return -LAND; };
+    airplane.setPos({0.0f, LAND + 8.0f, 0.0f});
+    for (int i = 0; i < 60 * 30; ++i) { airplane.steer(0.0f, 0.0f, 0.0f, -1.0f); airplane.update(1.0f / 60.0f); }
+    EXPECT_LT(glm::length(airplane.getLinearVel()), 0.3f);
+    EXPECT_NEAR(airplane.getPos().y, LAND + Floats::KEEL, 0.1f);
+    EXPECT_NEAR(airplane.getBank(), 0.0f, 0.03f);
+    EXPECT_NEAR(airplane.getClimb(), 0.0f, 0.05f);
+    EXPECT_FALSE(airplane.isFloating());
+    for (int i = 0; i < 60 * 25; ++i) { airplane.steer(i > 600 ? 0.5f : 0.0f, 0.0f, 0.0f, 1.0f); airplane.update(1.0f / 60.0f); }
+    EXPECT_GT(airplane.getPos().y, LAND + 15.0f);
+}
+
+TEST_F(AirplaneTest, DoesNotGetStuckOnAMountain) {
+    Airplane airplane = createAirplane();
+    airplane.floats.water.height = 0.0f;
+    const auto slope = [](glm::vec2 p) { return LAND + std::max(-p.y, 0.0f) * 0.6f; };
+    airplane.floats.water.depth = [slope](glm::vec2 p) { return -slope(p); };
+    // it stands there with its nose to the top
+    airplane.setPos({0.0f, slope({0.0f, -150.0f}) + 2.0f, -150.0f});
+    airplane.setLinearVel(glm::vec3(0.0f));
+    airplane.floats.water.obstacles.clear();
+    float farthest = -1e9f;
+    for (int i = 0; i < 60 * 30; ++i) {
+        airplane.steer(0.0f, 0.0f, 0.0f, 1.0f);
+        airplane.update(1.0f / 60.0f);
+        farthest = std::max(farthest, glm::length(airplane.getLinearVel()));
+    }
+    EXPECT_GT(farthest, 20.0f); // fast enough to fly
+}
+
 TEST_F(AirplaneTest, CanStandPerfectlyStill) {
     for (bool realistic : {true, false}) {
         Airplane airplane = createAirplane(); // has no speed yet

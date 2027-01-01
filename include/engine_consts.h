@@ -49,8 +49,8 @@ namespace REngine{
     constexpr float CAMERA_FOLLOW      = 2.4f;   // how fast it swings behind the plane, per second
     constexpr float CAMERA_DISTANCE    = 14.5f;
     constexpr float CAMERA_HEIGHT      = 2.0f;   // it looks at a point this far above the plane
-    constexpr float CAMERA_RETURN_TIME = 1.5f;   // seconds without the mouse until it goes back
-    constexpr float MOUSE_LOOK_SPEED   = 0.25f;  // degrees per pixel
+    constexpr float CAMERA_RETURN_TIME = 2.5f;   // seconds without the mouse until it goes back
+    constexpr float MOUSE_LOOK_SPEED   = 0.14f;  // degrees per pixel
     constexpr float CAMERA_MAX_PITCH   = 44.0f;
 
     constexpr float FAR_VIEW           = 900.0f;

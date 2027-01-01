@@ -6,9 +6,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdint>
-#include <cstring>
-#include <fstream>
 
 using V = glm::vec3;
 using glm::vec2;
@@ -64,34 +61,9 @@ namespace {
     }
 }
 
-/*
-The parts of the car: the word BUGY, the number of materials and for each a color and the Material. Then the
-body, the steering wheel, the rim of a front and of a back wheel: the number of corners, and for each its
-position (three shorts, 1/8192 m), normal (three signed bytes) and material (one byte), three make a triangle.
-*/
+// Its colors have the Material behind them, see ShapeMesh::read
 bool RaceModels::buildCar(Car& car, const std::string& directory){
-    std::ifstream file(directory + "/buggy.mesh", std::ios::binary);
-    char magic[4] = {};
-    std::uint32_t count = 0;
-    file.read(magic, 4);
-    file.read((char*)&count, 4);
-    if (!file || std::memcmp(magic, "BUGY", 4) != 0 || count == 0 || count > 256) return false;
-    std::vector<glm::vec4> materials(count);
-    file.read((char*)materials.data(), count * sizeof(glm::vec4));
-    for (ShapeMesh* part : {&car.body, &car.steering, &car.front, &car.back}){
-        file.read((char*)&count, 4);
-        if (!file || count > 1000000) return false;
-        struct Corner{ std::int16_t p[3]; std::int8_t n[3]; std::uint8_t material; };
-        static_assert(sizeof(Corner) == 10);
-        std::vector<Corner> corners(count);
-        file.read((char*)corners.data(), count * sizeof(Corner));
-        if (!file) return false;
-        for (const Corner& c : corners){
-            if (c.material >= materials.size()) return false;
-            const glm::vec4& m = materials[c.material];
-            part->add({V(c.p[0], c.p[1], c.p[2]) / 8192.0f, glm::normalize(V(c.n[0], c.n[1], c.n[2]) + V(0.0f, 1e-4f, 0.0f)), V(m), m.w});
-        }
-    }
+    if (!ShapeMesh::read(directory + "/buggy.mesh", "BUGY", {&car.body, &car.steering, &car.front, &car.back})) return false;
     buildTire(car.front, 0.27f, 0.225f);
     buildTire(car.back, 0.37f, 0.232f);
     // what carries the wheels, they are further apart than in the original

@@ -1,0 +1,9 @@
+The lantern
+-----------
+
+"Lantern" by Nick Slough, https://poly.pizza/m/h1HBWwsIGk
+Creative Commons Attribution 3.0 (CC BY 3.0), https://creativecommons.org/licenses/by/3.0/
+
+Changed for this game: its size and colors, and its round parts are smooth.
+
+lantern.mesh: see ShapeMesh::read, first the metal, then the glass with the flame. One unit is one meter, the bottom is at 0.

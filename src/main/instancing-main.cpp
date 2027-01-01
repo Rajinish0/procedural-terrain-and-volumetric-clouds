@@ -84,18 +84,10 @@ static void run(Window& window){
 		(*static_cast<std::function<void()>*>(glfwGetWindowUserPointer(w)))();
 	});
 
-	bool leaveKeyDown = false;
 	while (!window.shouldClose()){
 		if (window.getSize().x == 0) glfwWaitEventsTimeout(0.1);
 		drawFrame();
 		glfwPollEvents();
-
-		const bool pressed = glfwGetKey(window.window, GLFW_KEY_ESCAPE) == GLFW_PRESS;
-		if (pressed && !leaveKeyDown){
-			if (game.menu.isOpen()) game.menu.show(false);
-			else glfwSetWindowShouldClose(window.window, true);
-		}
-		leaveKeyDown = pressed;
 	}
 	glfwSetWindowRefreshCallback(window.window, nullptr);
 }

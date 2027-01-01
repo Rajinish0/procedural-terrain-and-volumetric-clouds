@@ -58,6 +58,23 @@ public:
     void look(glm::vec3 at) { looks = true; lookAt = at; }
     // for the next update: tells somebody something, with his hands. Only when that clip is there
     void talk() { talks = true; }
+    // For the next update: the revolver in his right hand points to that place in the world. weight: 0 the arm hangs
+    // down .. 1, kick: 0..1, after a shot
+    void aim(float weight, glm::vec3 at, float kick) { aiming = weight; aimAt = at; kicked = kick; }
+    // For the next update, in the saddle: the revolver is in his right hand, above his thigh, and the left one has the
+    // reins. weight: 0 both hands at the reins .. 1. He can aim and load there too
+    void carryGun(float weight) { carries = weight; }
+    static constexpr float FURTHEST = 2.35f; // radians to both sides, so far he can aim in the saddle
+    // Where he holds it then, seen from his shoulder: to the right and up. Ahead is the head of the horse, so it goes
+    // past its neck on the right, and above it on the left. angle: to the left
+    static glm::vec2 besideTheNeck(float angle);
+    // for the next update: he loads it, in front of him. time: 0..1
+    void load(float time) { loads = true; loadTime = time; }
+    // How the revolver lies in the closed right hand, see closeHand. It is relative to the matrix of that bone
+    static glm::mat4 gripMatrix();
+    static constexpr glm::vec3 GRIP = glm::vec3(0.352f, 0.866f, -0.024f); // in the model that stands still
+    // bends the fingers around it, the index finger to the trigger
+    static void closeHand(HorseModel::Data& data);
     static constexpr float WHISTLE = 1.25f; // seconds, the sound comes in the middle
 
     const std::vector<glm::mat4>& getMatrices() const { return matrices; } // see HorsePose
@@ -76,6 +93,9 @@ private:
     void waveHand();
     void turnHead(const Body& body, float dt);
     void strokeNeck(const Body& body, float dt);
+    void pointGun(const Body& body);
+    void loadGun(float dt);
+    void holdInSaddle(const glm::vec3 hands[2]);
     // that hand flat on something: where the fingers and the palm point
     glm::mat3 layHand(int hand, int lower, glm::vec3 fingers, glm::vec3 palm) const;
     void setLimb(int upper, int lower, int end, const glm::mat3& endTurn, glm::vec3 from, glm::vec3 to, glm::vec3 out);
@@ -93,6 +113,11 @@ private:
     float phase = 0.0f, standing = 0.0f, whistling = 100.0f;
     Neck mane;
     float stroking = 0.0f, strokeSide = -1.0f, strokeTime = 0.0f;
+    float aiming = 0.0f, kicked = 0.0f, loadTime = 0.0f, loading = 0.0f;
+    glm::vec3 aimAt = glm::vec3(0.0f);
+    bool loads = false;
+    float carries = 0.0f;
+    glm::vec3 reins[2] = {}; // in the model
     float waving = 100.0f, talking = 0.0f, regard = 0.0f, headYaw = 0.0f, headPitch = 0.0f;
     glm::vec3 lookAt = glm::vec3(0.0f);
     bool looks = false, talks = false;

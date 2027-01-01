@@ -291,6 +291,7 @@ void Buggy::moveCamera(Camera& camera, GLFWwindow* window, float dt){
     const vec2 way = flat(velocity), look = flat(nose) * 8.0f + (glm::dot(way, flat(nose)) > 0.0f ? way * 0.8f : vec2(0.0f));
     const float climb = glm::clamp(velocity.y / std::max(glm::length(way), 6.0f), -0.5f, 0.5f);
     const vec3 target(position.x, cameraHeight + 1.15f, position.z);
+    chase.returns = glm::smoothstep(0.5f, 4.0f, std::fabs(getSpeed()));
     chase.follow(camera, window, target, std::atan2(look.y, look.x), glm::radians(-10.0f) + 0.45f * climb,
                  5.6f, glm::clamp(getSpeed() * 0.075f, 0.0f, 2.0f), 3.6f, dt);
     if (window && glfwGetKey(window, GLFW_KEY_C) == GLFW_PRESS)

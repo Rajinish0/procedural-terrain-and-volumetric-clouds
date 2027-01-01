@@ -44,6 +44,9 @@ namespace game {
 			pressed = glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS;
 			if (pressed && !climbKeyDown && switching == NOT) world.climb();
 			climbKeyDown = pressed;
+			pressed = glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS;
+			if (pressed && !gunKeyDown && switching == NOT) world.switchGun();
+			gunKeyDown = pressed;
 			pressed = glfwGetKey(window, GLFW_KEY_H) == GLFW_PRESS;
 			if (pressed && !whistleKeyDown && world.whistle() && params->audio) params->audio->playOnce("audio/call.wav", 0.55f, 1.0f, 0.38f);
 			whistleKeyDown = pressed;
@@ -59,6 +62,7 @@ namespace game {
 		sinceCrash += dt;
 		sinceBang += dt;
 		playSeaSounds();
+		playGunSounds();
 		updateStory();
 
 		const glm::vec3 player = params->terrainSystem.getPlayerPos();
@@ -219,6 +223,53 @@ namespace game {
 		}
 	}
 
+	// the revolver, and what it hits
+	void Game::playGunSounds(){
+		DynamicSystem& world = params->terrainSystem;
+		IAudioManager* audio = params->audio.get();
+		// never the same recording two times in a row
+		auto play = [&](const std::string& name, int count, glm::vec3 from, float volume, float reach, float vary, float delay = 0.0f, float pitch = 1.0f){
+			static int before = 0;
+			before = count > 1 ? (before + 1 + std::rand() % (count - 1)) % count : 0;
+			const float far = glm::distance(from, params->camera.position) / reach;
+			volume /= 1.0f + far * far;
+			if (audio && volume > 0.02f) audio->playOnce("audio/" + name + (count > 1 ? std::to_string(before + 1) : "") + ".wav", volume, pitch + vary * (2.0f * (float)std::rand() / RAND_MAX - 1.0f), delay);
+		};
+		DynamicSystem::GunSound gun;
+		while (world.hear(gun)){
+			using S = DynamicSystem::GunSound;
+			// what is further away is heard a moment later
+			const float late = glm::distance(gun.position, params->camera.position) / 340.0f;
+			if (gun.kind == S::SHOT) play("shot", 3, gun.position, 0.62f, 60.0f, 0.03f);
+			else if (gun.kind == S::LOAD) play("gun_load", 1, gun.position, 0.55f, 8.0f, 0.02f, 0.1f);
+			else if (gun.kind == S::TAKE) play("gun_draw", 1, gun.position, 0.45f, 8.0f, 0.03f);
+			else if (gun.kind == S::EARTH) play("shot_earth", 1, gun.position, 0.40f, 14.0f, 0.12f, late);
+			else if (gun.kind == S::STONE) play("shot_stone", 1, gun.position, 0.45f, 22.0f, 0.10f, late);
+			else if (gun.kind == S::WOOD) play("shot_wood", 2, gun.position, 0.50f, 18.0f, 0.10f, late);
+			else play("hoof_water", 6, gun.position, 0.50f, 18.0f, 0.15f, late);
+		}
+		Targets::Sound sound;
+		while (world.targets.hear(sound)){
+			using S = Targets::Sound;
+			const float late = glm::distance(sound.position, params->camera.position) / 340.0f;
+			if (sound.kind == S::GLASS) play("glass", 4, sound.position, 0.80f, 24.0f, 0.07f, late);
+			else if (sound.kind == S::SHARDS) play("shards", 2, sound.position, 0.35f * sound.volume, 14.0f, 0.10f, late);
+			else if (sound.kind == S::CAN) play("can", 3, sound.position, 0.85f, 24.0f, 0.08f, late);
+			else if (sound.kind == S::CAN_FALLS) play("can_drop", 2, sound.position, 0.12f + 0.35f * sound.volume, 14.0f, 0.12f, late);
+			else if (sound.kind == S::PLATE) play("shot_wood", 2, sound.position, 0.75f, 30.0f, 0.08f, late);
+			else if (sound.kind == S::FALLS) play("shot_wood", 2, sound.position, 0.50f * sound.volume, 24.0f, 0.06f, late, 0.55f);
+			else if (sound.kind == S::START) play("bell", 1, sound.position, 0.30f, 50.0f, 0.0f, 0.15f, 1.6f);
+			else if (sound.kind == S::LOST) play("shot_wood", 2, sound.position, 0.45f, 30.0f, 0.04f, late, 0.45f);
+			else {
+				play("bell", 1, sound.position, 0.9f, 70.0f, 0.0f, 0.25f);
+				// from behind the range, so that he sees it without looking up
+				const glm::vec3 way = sound.position - params->camera.position;
+				flareStart = sound.position + 85.0f * glm::normalize(glm::vec3(way.x, 0.0f, way.z) + 1e-4f);
+				flareTime = 0.0f;
+			}
+		}
+	}
+
 	// the engine of the buggy, the nearest one of the others, and the gate
 	void Game::playRaceSounds(){
 		DynamicSystem& world = params->terrainSystem;
@@ -264,6 +315,8 @@ namespace game {
 		const float crash = own.takeCrash(), thump = own.takeThump(), bang = own.takeBang();
 		if (crash > 2.0f) hit(!world.isAtRock(own.getPos()), own.getPos(), std::min(crash / 11.0f, 1.0f));
 		else if (thump > 2.5f) hit(true, own.getPos(), std::min(thump / 16.0f, 0.6f));
+		const float bump = params->airplane.floats.takeBump();
+		if (bump > 2.5f && world.isFlying()) hit(true, world.getPlayerPos(), std::min(bump / 20.0f, 0.8f));
 		auto pop = [&](glm::vec3 p, float strength, float volume){
 			play(("audio/bang" + std::to_string(1 + std::rand() % 3) + ".wav").c_str(), p, engineVolume * volume * (0.5f + 0.5f * strength), 0.88f + 0.28f * vary, 26.0f);
 		};
@@ -427,6 +480,7 @@ namespace game {
 		else if (params->terrainSystem.isFlying()) params->airplane.addLights(lighting);
 		else if (params->terrainSystem.isDriving()) params->terrainSystem.buggy.addLights(lighting);
 		params->terrainSystem.villages.addLights(lighting);
+		if (lighting.night > 0.3f) params->terrainSystem.targets.findLights(params->camera.position, lighting.lanterns, Lighting::LANTERNS);
 		addFlare(lighting);
 		if (hasTarget && showTarget && !params->terrainSystem.isRiding() && !params->terrainSystem.isDriving()){
 			const glm::vec3 p = params->terrainSystem.getPlayerPos();
@@ -475,9 +529,26 @@ namespace game {
 				funcs::remap(std::sin(glfwGetTime()*2.0f), -1., 1., 0.9, 1.),
 				glm::mix(params->coordsTextColor, glm::vec3(0.62f, 0.74f, 0.90f), night), TextRenderer::CENTER);
 
+		drawAimDot(width, height);
 		// at the bottom on the right
 		if (showMap) drawMap(proj, glm::vec2(width, height) - (MiniMap::RADIUS + 16.0f), night);
 		menu.draw(windowSize);
+	}
+
+	void Game::drawAimDot(float width, float height){
+		const float strength = params->terrainSystem.getAimDot();
+		if (strength < 0.01f) return;
+		if (!dotShader){
+			dotShader = std::make_unique<Shader>("shaders/dot_v.glsl", "shaders/dot_f.glsl");
+			glGenVertexArrays(1, &dotVAO);
+		}
+		const float radius = 3.4f; // with its edge
+		dotShader->use();
+		dotShader->setVec2("size", {2.0f * radius / width, 2.0f * radius / height});
+		dotShader->setFloat("strength", strength);
+		glBindVertexArray(dotVAO);
+		glDrawArrays(GL_TRIANGLES, 0, 6);
+		glBindVertexArray(0);
 	}
 
 	// the faster you are, the further you have to see
@@ -514,6 +585,12 @@ namespace game {
 				else if (type == Village::LIGHTHOUSE){ map.dot(p, 2.6f, {0.75f, 0.16f, 0.12f, 1.0f}); map.dot(p, 1.4f, glm::vec4(1.0f)); }
 				else map.box(p, front, b.size.z, b.size.x, type == Village::TOWER ? glm::vec4(0.95f, 0.93f, 0.88f, 1.0f) : glm::vec4(0.55f, 0.20f, 0.15f, 1.0f), 1.35f);
 			}
+		}
+
+		// --- the fences with the bottles
+		for (const auto& s : world.targets.getStands()) {
+			map.line(flat(s->middle) - s->along * 5.0f, flat(s->middle) + s->along * 5.0f, 1.3f, {0.93f, 0.88f, 0.74f, 1.0f});
+			for (const auto& p : s->plates) map.dot(flat(p.foot), 1.1f, {0.93f, 0.88f, 0.74f, 1.0f});
 		}
 
 		// --- the pasture and the cabin
@@ -623,6 +700,7 @@ namespace game {
 		menu.page("World"); // the pages stay in this order
 		Menu::Page& picture = menu.page("Picture");
 		picture.slider("Resolution", 0.25f, 1.0f, [this]{ return resolution; }, [this](float v){ resolution = v; }, [](float v){ return std::to_string((int)(v * 100.0f + 0.5f)) + " %"; });
+		picture.slider("Mouse speed", 0.3f, 2.5f, []{ return ChaseCamera::mouseSpeed; }, [](float v){ ChaseCamera::mouseSpeed = v; }, [](float v){ return std::to_string((int)(v * 100.0f + 0.5f)) + " %"; });
 		picture.toggle("Map", &showMap);
 		picture.toggle("Show where to go", &showTarget);
 		picture.line("Pictures per second", [this]{ return framesPerSecond ? std::to_string((int)(framesPerSecond() + 0.5f)) : std::string("-"); });
@@ -637,9 +715,9 @@ namespace game {
 		params->cloudSystem.addSettings(menu);
 
 		Menu::Page& keys = menu.page("Keys");
-		const char* const list[][2] = {{"W A S D", "sail, ride, walk, drive or fly"}, {"Up, Down", "nose of the airplane"}, {"Right mouse button", "look around"}, {"C", "look from the other side"}, {"B", "boat, horse, buggy, airplane"},
-			{"Space", "load, drop a package, handbrake"}, {"L", "lights"}, {"E", "get off the horse, or on"}, {"H", "whistle for the horse"}, {"P", "stroke a horse"}, {"G", "greet"}, {"Shift", "run"},
-			{"R", "rain or snow"}, {"F", "winter or summer"}, {"N", "night or the next day"}, {"M", "this menu"}, {"Esc", "leave the game"}};
+		const char* const list[][2] = {{"W A S D", "sail, ride, walk, drive or fly"}, {"Up, Down", "nose of the airplane"}, {"Mouse", "look around"}, {"C", "look from the other side"}, {"B", "boat, horse, buggy, airplane"},
+			{"Space", "load, drop a package, handbrake"}, {"L", "lights"}, {"E", "get off the horse, or on"}, {"H", "whistle for the horse"}, {"P", "stroke a horse"}, {"G", "wave at somebody"}, {"Shift", "run"}, {"Q", "take out the revolver, or put it away"}, {"Right, left mouse button", "aim and shoot, from the horse too"},
+			{"R", "rain or snow"}, {"F", "winter or summer"}, {"N", "night or the next day"}, {"Esc, M", "this menu, also to leave the game"}};
 		for (const auto& k : list) keys.line(k[0], [text = std::string(k[1])]{ return text; });
 
 		menu.action("Continue", [this]{ menu.show(false); });

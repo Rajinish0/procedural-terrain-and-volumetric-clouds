@@ -56,6 +56,7 @@ void FlightModel::flyOriginal(RigidBody& body, Floats& floats, const Controls& c
     }
     body.update(dt);
     floats.stayAfloat(body);
+    floats.slideOnLand(body, rudders, dt);
 }
 
 void FlightModel::flyRealistic(RigidBody& body, Floats& floats, const Controls& controls, glm::vec3 rudders, float dt){
@@ -126,6 +127,7 @@ void FlightModel::flyRealistic(RigidBody& body, Floats& floats, const Controls& 
     body.turnTowards(spin, approach(7.0f) / dt);
     body.update(dt);
     floats.stayAfloat(body);
+    floats.slideOnLand(body, rudders, dt);
 }
 
 void FlightModel::addSettings(Menu::Page& page){

@@ -6,6 +6,7 @@
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -48,6 +49,11 @@ public:
                 for (auto [x, y] : {std::pair(0, 0), {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}})
                     vertices.push_back(vertex(i + x, j + y));
     }
+
+    // Reads several of them from one file: the magic word, the number of materials and for each a color and the
+    // material. Then every mesh: the number of corners, and for each its position (three shorts, 1/8192 m), normal
+    // (three signed bytes) and material (one byte), three make a triangle. False when that isn't possible
+    static bool read(const std::string& path, const char* magic, const std::vector<ShapeMesh*>& meshes);
 
     void upload(); // when everything has been added
     bool isReady() const { return VAO != 0; }

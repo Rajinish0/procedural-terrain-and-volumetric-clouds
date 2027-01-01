@@ -169,6 +169,39 @@ vec4 moon(vec3 dir){
     return vec4(vec3(2.70, 2.75, 2.70) * mix(0.30, 1.0, spots) * limb, smoothstep(1.03, 0.96, r));
 }
 
+// Lanterns on posts: xyz and how bright they are. The flame flickers a little
+uniform vec4 lanterns[4];
+
+float lanternPower(int i){
+    float t = time * 9.0 + float(i) * 17.0;
+    return lanterns[i].w * smoothstep(0.30, 0.75, night) * (0.92 + 0.05 * sin(t) + 0.05 * sin(t * 1.73 + 2.0));
+}
+
+// on the ground and everything around them, as a factor
+vec3 lanternsOnSurface(vec3 p){
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 4; ++i){
+        if (lanterns[i].w <= 0.0) continue;
+        vec3 v = p - lanterns[i].xyz;
+        float d2 = dot(v, v);
+        if (d2 < 225.0) sum += lanternPower(i) * smoothstep(225.0, 25.0, d2) / (1.0 + d2 * 0.30);
+    }
+    return vec3(1.0, 0.50, 0.16) * sum;
+}
+
+vec3 lanternGlow(vec3 dir, float dist){
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 4; ++i){
+        if (lanterns[i].w <= 0.0) continue;
+        vec3 o = lanterns[i].xyz - camPos;
+        float away = length(o), b = dot(dir, o);
+        if (b <= 0.0 || away > dist + 0.3) continue;
+        float d2 = max(dot(o, o) - b * b, 0.0);
+        sum += lanternPower(i) * (0.55 * exp(-d2 / 0.012) + 0.010 / (d2 + 0.035) * smoothstep(2.25, 0.0, d2)) * exp(-away / 90.0);
+    }
+    return vec3(1.0, 0.56, 0.22) * sum;
+}
+
 // position lights, and the beam of the landing light in the slightly misty air
 vec3 airplaneLights(vec3 dir, float dist, float noise){
     vec3 col = vec3(0.0);
@@ -316,6 +349,7 @@ void main(){
         lit = mix(lit, 1.0, beam / (beam + sunColor.g * 0.5 + skyAmbient.g));
         col *= mix(vec3(0.42, 0.47, 0.56), vec3(1.0), lit);
         if (night > 0.0) col *= 1.0 + 2.5 * BEACON_COLOR * beaconOnSurface(p);
+        if (night > 0.3) col *= 1.0 + 8.0 * lanternsOnSurface(p);
         if (flareColor.g > 0.0){
             vec3 v = p - flarePos;
             col *= 1.0 + flareColor * (0.10 + 1.5 * night) / (1.0 + dot(v, v) / 1100.0);
@@ -357,6 +391,7 @@ void main(){
     if (night > 0.0 || storm > 0.0)
         col += airplaneLights(dir, dist, noise) + beacons(dir, dist);
 
+    if (night > 0.3) col += lanternGlow(dir, dist);
     if (flareColor.g > 0.0) col += flare(dir, dist) * (1.0 - hazeAmount(distance(flarePos, camPos), far));
 
     col = pow(toneMap(col * 0.80), vec3(1.0 / 2.2));

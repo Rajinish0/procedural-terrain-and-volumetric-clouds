@@ -3,6 +3,7 @@
 
 void Floats::update(float dt){
     sinceWater += dt;
+    sinceGround += dt;
     rushing *= std::exp(-4.0f * dt); // touch makes it louder again
 }
 
@@ -116,4 +117,72 @@ void Floats::stayAfloat(RigidBody& body) const{
     }
     body.setPos(pos);
     body.setLinearVel(linearVel);
+}
+
+void Floats::slideOnLand(RigidBody& body, glm::vec3 rudders, float dt){
+    if (!water.depth) return;
+    glm::vec3 pos = body.getPos();
+    auto ground = [&](glm::vec2 p){ return water.height - water.depth(p); };
+    // nothing is that steep
+    if (pos.y > ground({pos.x, pos.z}) + 40.0f) return;
+
+    // the floats, the nose, the wings and the tail: right, up, ahead
+    const glm::vec3 points[] = {{1.0f, -KEEL, 2.6f}, {-1.0f, -KEEL, 2.6f}, {1.0f, -KEEL, -1.8f}, {-1.0f, -KEEL, -1.8f},
+                                {0.0f, -0.3f, 3.2f}, {4.7f, 0.2f, 0.9f}, {-4.7f, 0.2f, 0.9f}, {0.0f, -0.2f, -4.0f}};
+    const glm::quat orient = body.getOrient();
+    glm::vec3 velocity = body.getLinearVel(), normal(0.0f, 1.0f, 0.0f);
+    const float before = glm::length(velocity);
+    bool touches = false;
+    for (int again = 0; again < 4; ++again){
+        float deepest = 0.0f;
+        glm::vec2 where(0.0f);
+        for (const glm::vec3& q : points){
+            const glm::vec3 p = pos + orient * glm::vec3(q.x, q.y, -q.z);
+            const float land = ground({p.x, p.z});
+            if (land < water.height - DRAFT) continue; // there it floats
+            if (land - p.y > deepest){ deepest = land - p.y; where = {p.x, p.z}; }
+        }
+        if (deepest <= 0.0f) break;
+        touches = true;
+        const float r = 0.8f;
+        normal = glm::normalize(glm::vec3(ground(where - glm::vec2(r, 0.0f)) - ground(where + glm::vec2(r, 0.0f)), 2.0f * r,
+                                          ground(where - glm::vec2(0.0f, r)) - ground(where + glm::vec2(0.0f, r))));
+        pos += normal * (deepest * normal.y + 0.002f);
+        const float into = -glm::dot(velocity, normal);
+        if (into > 0.0f){
+            velocity += normal * into;
+            bump = std::max(bump, into);
+        }
+    }
+    // whatever happens
+    pos.y = std::max(pos.y, ground({pos.x, pos.z}) + 0.9f);
+    if (!touches){
+        if (pos != body.getPos()) body.setPos(pos);
+        return;
+    }
+    sinceGround = 0.0f;
+
+    // --- the grass slows it down, but it doesn't hold it on a slope
+    const float speed = glm::length(velocity);
+    if (speed > 1e-4f) velocity *= std::max(1.0f - 0.20f * REngine::GRAVITY * normal.y * dt / speed, 0.0f);
+
+    // --- it lies on the ground like this
+    const glm::vec3 nose = body.getDirection();
+    const glm::vec2 ahead = glm::normalize(glm::vec2(nose.x, nose.z) + 1e-5f), right(-ahead.y, ahead.x), level(velocity.x, velocity.z);
+    const float fast = glm::smoothstep(10.0f, 20.0f, speed);
+    float pitch = glm::clamp(std::atan2(-glm::dot(glm::vec2(normal.x, normal.z), ahead), normal.y), -0.75f, 0.75f);
+    pitch += rudders.x * 0.13f * glm::smoothstep(4.0f, 16.0f, speed);
+    if (body.getClimb() > pitch) pitch = glm::mix(pitch, body.getClimb(), fast); // it takes off
+    const float bank = glm::clamp(std::atan2(-glm::dot(glm::vec2(normal.x, normal.z), right), normal.y), -0.7f, 0.7f);
+    // and it turns to where it goes, or down the slope when it stands on a steep one
+    float turn = glm::clamp(rudders.y + rudders.z, -1.0f, 1.0f) * glm::radians(40.0f) * glm::clamp(0.35f + speed / 8.0f, 0.0f, 1.0f);
+    const float steep = glm::length(glm::vec2(normal.x, normal.z));
+    const bool slow = speed < 5.0f;
+    const glm::vec2 way = slow ? glm::vec2(normal.x, normal.z) : level;
+    const float amount = slow ? glm::smoothstep(0.20f, 0.40f, steep) : 1.0f;
+    if (glm::length(way) > 1e-3f) turn -= 1.6f * amount * std::atan2(glm::dot(way, right), glm::dot(way, ahead));
+    const glm::vec3 spin = glm::normalize(glm::cross(nose, Y_AXIS)) * ((pitch - body.getClimb()) * 5.0f) - nose * ((bank - body.getBank()) * 5.0f) + Y_AXIS * turn;
+    body.setPos(pos);
+    body.setLinearVel(velocity);
+    body.turnTowards(spin, (1.0f - std::exp(-22.0f * dt)) / std::max(dt, 1e-5f));
 }

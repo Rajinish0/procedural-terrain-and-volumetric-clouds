@@ -98,7 +98,7 @@ void Riders::ride(Rider& r, float dt, const People::Player& player){
         r.rests = random(0.0f, 1.0f) < 0.5f ? random(6.0f, 16.0f) : 0.0f;
     }
 
-    // --- he greets, and slows down for that when the other one isn't fast either
+    // --- he waves back, and slows down when the other one isn't fast either
     r.greeted -= dt;
     float pace = r.pace;
     const bool close = distance < 24.0f && std::fabs(player.position.y - horse.getPos().y) < 6.0f;
@@ -106,9 +106,9 @@ void Riders::ride(Rider& r, float dt, const People::Player& player){
         const glm::vec3 nose = horse.getDirection();
         const float side = std::remainder(std::atan2(to.x, -to.y) - std::atan2(nose.x, -nose.z), glm::two_pi<float>());
         if (std::fabs(side) < 2.0f) horse.getPose().look(side);
-        if (std::fabs(side) < 1.8f && ((player.greets && r.greeted < 40.0f) || (distance < 17.0f && r.greeted <= 0.0f))){
+        if (std::fabs(side) < 1.8f && player.greets && r.greeted <= 0.0f){
             horse.getPose().wave();
-            r.greeted = random(45.0f, 80.0f);
+            r.greeted = 2.0f; // once for every time
         }
         if (speed < 5.0f && std::fabs(side) < 1.8f) pace = std::min(pace, 1.7f);
     }

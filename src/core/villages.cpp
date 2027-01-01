@@ -1,4 +1,6 @@
 #include "villages.h"
+#include "circuit.h"
+#include "homestead.h"
 #include "track.h"
 #include "endless_terrain.h"
 #include "engine_consts.h"
@@ -60,6 +62,121 @@ bool Village::isPath(glm::vec2 p) const{
     if (uv.x < 0.0f || uv.y < 0.0f || uv.x >= 1.0f || uv.y >= 1.0f) return false;
     const glm::ivec2 texel(uv * (float)GROUND_SIZE);
     return ground[texel.y * GROUND_SIZE + texel.x].b > 25;
+}
+
+float Village::toStand(glm::vec2 p) const{
+    if (!stand.exists) return 1e9f;
+    const glm::vec2 to = p - stand.position;
+    float nearest = glm::length(to - stand.along * glm::clamp(glm::dot(to, stand.along), -Stand::HALF, Stand::HALF));
+    for (const Stand::Plate& plate : stand.plates) nearest = std::min(nearest, glm::distance(p, plate.position));
+    for (glm::vec2 lamp : stand.lamps) nearest = std::min(nearest, glm::distance(p, lamp));
+    return nearest;
+}
+
+bool Village::isRange(glm::vec2 p, float margin) const{
+    if (!stand.exists) return false;
+    const glm::vec2 to = p - stand.position;
+    const float ahead = glm::dot(to, stand.out), aside = std::fabs(glm::dot(to, stand.along));
+    if (ahead > -15.0f - margin && ahead < 4.0f + margin && aside < Stand::HALF + 1.6f + margin) return true;
+    // and between the shooter and every plate
+    const glm::vec2 from = stand.shooter();
+    for (const Stand::Plate& plate : stand.plates){
+        const glm::vec2 line = plate.position - from, way = p - from;
+        if (glm::distance(way, line * glm::clamp(glm::dot(way, line) / glm::dot(line, line), 0.0f, 1.0f)) < 0.8f + margin) return true;
+    }
+    return std::any_of(stand.lamps.begin(), stand.lamps.end(), [&](glm::vec2 lamp){ return glm::distance(p, lamp) < 0.8f + margin; });
+}
+
+// A flat place next to the houses, but none of them is behind it, and somebody can stand in front of it
+void Village::findStand(glm::ivec2 cell, float water){
+    if (!exists) return;
+    const auto tracks = Stretch::around(cell, 8.0f, water);
+    const auto circuit = Circuit::around(cell, 10.0f, water);
+    auto isClear = [&](glm::vec2 p, float room){
+        if (!Homestead::isFree(p, room) || (circuit && circuit->distanceTo(p, 20.0f) < Circuit::HALF + room)) return false;
+        return std::none_of(tracks.begin(), tracks.end(), [&](const auto& t){ return t->distanceTo(p) < 3.5f + room || t->distanceToStation(p) < room; });
+    };
+    std::mt19937 generator((unsigned)cell.x * 15485863u ^ (unsigned)cell.y * 32452843u ^ 9u);
+    auto random = [&](float from, float to){ return from + (to - from) * (float)(generator() >> 8) / 16777216.0f; };
+    const glm::vec2 middle(center.x, center.z);
+    float best = -7.0f;
+    for (int i = 0; i < 900; ++i){
+        const float angle = random(0.0f, glm::two_pi<float>()), turn = random(0.0f, glm::two_pi<float>());
+        const glm::vec2 p = middle + random(6.0f, 64.0f) * glm::vec2(std::cos(angle), std::sin(angle)), out(std::cos(turn), std::sin(turn)), along(-out.y, out.x);
+        const float h = height(p, 6), house = toHouse(p);
+        if (h < water + 1.4f || h > water + 20.0f || house < 5.5f || house > 24.0f || isPath(p) || !isClear(p, 5.0f)) continue;
+        float score = -0.12f * std::fabs(house - 9.0f);
+        // the ground from the board to the shooter
+        bool good = true;
+        for (float t = 0.0f; t < 15.0f && good; t += 2.0f) for (float s : {-1.0f, 0.0f, 1.0f}){
+            const glm::vec2 q = p - out * t + along * s * Stand::HALF;
+            const float off = std::fabs(height(q, 6) - h);
+            good = good && off < 0.35f + 0.11f * t && height(q, 6) > water + 0.8f && toHouse(q) > 1.2f && (t > 3.0f || !isPath(q));
+            score -= off * (t < 1.0f ? 5.0f : 0.5f);
+        }
+        if (!good) continue;
+        good = isClear(p - out * 11.0f, 4.0f);
+        for (float t = 6.0f; t < 60.0f && good; t += 4.0f) for (float s : {-0.22f, 0.0f, 0.22f}){
+            const glm::vec2 q = p + out * t + along * t * s;
+            const float free = toHouse(q);
+            good = good && free > 1.5f && (t > 32.0f || isClear(q, 1.0f));
+        }
+        if (good && score > best){
+            best = score;
+            stand.exists = true;
+            stand.position = p;
+            stand.along = along;
+            stand.out = out;
+        }
+    }
+    if (stand.exists) findPlates(cell, water, isClear);
+}
+
+// Behind the board and to both sides of it, near ones and far ones. Everything or nothing
+void Village::findPlates(glm::ivec2 cell, float water, const std::function<bool(glm::vec2, float)>& isClear){
+    std::mt19937 generator((unsigned)cell.x * 6291469u ^ (unsigned)cell.y * 12582917u ^ 5u);
+    auto random = [&](float from, float to){ return from + (to - from) * (float)(generator() >> 8) / 16777216.0f; };
+    const glm::vec2 from = stand.shooter();
+    const float eyes = height(from) + Stand::EYES, board = height(stand.position) + 1.06f;
+    auto isGood = [&](glm::vec2 p, float room){
+        // the trees of the next cell don't know about it
+        if (glm::ivec2(glm::floor((p - room) / CELL)) != cell || glm::ivec2(glm::floor((p + room) / CELL)) != cell) return false;
+        if (toHouse(p) < 1.5f + room || isPath(p) || !isClear(p, room)) return false;
+        const float h = height(p);
+        return h > water + 0.7f && std::max(std::fabs(height(p + stand.along) - h), std::fabs(height(p + stand.out) - h)) < 0.55f;
+    };
+    auto angleOf = [&](glm::vec2 p){ return std::atan2(glm::dot(p - from, stand.along), glm::dot(p - from, stand.out)); };
+    std::vector<Stand::Plate>& plates = stand.plates;
+    for (int i = 0; i < 1500 && (int)plates.size() < Stand::PLATES; ++i){
+        // from the left to the right, so that they aren't all in the same corner
+        const int k = (int)plates.size();
+        const float away = random(5.0f, Stand::FURTHEST), angle = glm::mix(-0.46f, 0.46f, (k + random(0.0f, 1.0f)) / Stand::PLATES);
+        Stand::Plate plate;
+        plate.position = from + (Stand::SHOOTER + away) * (stand.out * std::cos(angle) + stand.along * std::sin(angle));
+        plate.hangs = k % 3 == 1;
+        plate.height = plate.hangs ? 1.40f : random(1.25f, 1.75f);
+        if (!isGood(plate.position, plate.hangs ? 1.2f : 0.8f)) continue;
+        if (std::any_of(plates.begin(), plates.end(), [&](const Stand::Plate& other){ return std::fabs(angleOf(other.position) - angle) < 0.07f || glm::distance(other.position, plate.position) < 2.2f; })) continue;
+        // over the grass, and over what stands on the board
+        const float top = height(plate.position) + plate.height;
+        bool seen = true;
+        for (float t = 0.1f; t < 0.99f && seen; t += 0.06f){
+            const glm::vec2 q = glm::mix(from, plate.position, t);
+            seen = toHouse(q) > 1.0f && glm::mix(eyes, top, t) - height(q) > 0.35f;
+        }
+        const float t = Stand::SHOOTER / ((Stand::SHOOTER + away) * std::cos(angle)), aside = std::fabs(std::tan(angle)) * Stand::SHOOTER;
+        // and not behind the lanterns at the ends of the board
+        seen = seen && std::fabs(aside - Stand::HALF - 0.42f) > 0.35f && (aside > Stand::HALF + 0.5f || glm::mix(eyes, top, t) - 0.3f * t > board + 0.10f);
+        if (seen) plates.push_back(plate);
+    }
+    if ((int)plates.size() < Stand::PLATES){ plates.clear(); return; }
+    for (int i = 0; i < 300 && stand.lamps.size() < 2; ++i){
+        const float away = stand.lamps.empty() ? random(5.0f, 10.0f) : random(12.0f, 19.0f), angle = (stand.lamps.empty() ? -1.0f : 1.0f) * random(0.10f, 0.50f);
+        const glm::vec2 p = from + (Stand::SHOOTER + away) * (stand.out * std::cos(angle) + stand.along * std::sin(angle));
+        if (!isGood(p, 0.5f)) continue;
+        // not in front of a plate
+        if (std::all_of(plates.begin(), plates.end(), [&](const Stand::Plate& plate){ return std::fabs(angleOf(plate.position) - angle) * (Stand::SHOOTER + away) > 0.55f && glm::distance(plate.position, p) > 1.3f; })) stand.lamps.push_back(p);
+    }
 }
 
 float Village::pierAt(glm::vec2 p, float ground) const{
@@ -356,6 +473,7 @@ Village Village::generate(glm::ivec2 cell, float water, bool onlyPlan){
     v.ground.resize(ground.size());
     for (size_t i = 0; i < ground.size(); ++i)
         v.ground[i] = glm::u8vec4(glm::clamp(ground[i], 0.0f, 1.0f) * 255.0f + 0.5f);
+    v.findStand(cell, water);
     return v;
 }
 

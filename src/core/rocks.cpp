@@ -89,7 +89,7 @@ Boulders Boulders::scatter(glm::ivec2 cell, float water, const Village& village)
         if (ground < water - DEEPEST) return;
         const float house = village.toHouse(p);
         if (circuit && circuit->distanceTo(p, 12.0f) < Circuit::HALF + 2.0f + size) return;
-        if (!Homestead::isFree(p, size) || house < size + 2.5f || (house < 60.0f && (village.isPath(p + size) || village.isPath(p - size) || village.isPath(p)))) return;
+        if (!Homestead::isFree(p, size) || village.isRange(p, size) || house < size + 2.5f || (house < 60.0f && (village.isPath(p + size) || village.isPath(p - size) || village.isPath(p)))) return;
         if (std::any_of(tracks.begin(), tracks.end(), [&](const auto& track){ return track->distanceTo(p) < size + 3.2f || track->distanceToStation(p) < size + 0.5f; })) return;
         Rock rock;
         rock.position = glm::vec3(p.x, ground + size * (0.30f - sunk), p.y);

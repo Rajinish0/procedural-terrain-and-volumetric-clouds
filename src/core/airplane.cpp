@@ -117,6 +117,7 @@ void Airplane::updateCamera(float dt){
     GLFWwindow* keys = window ? window->window : nullptr;
     // from a bit higher on the water, the waves would hide most of it
     cameraDown += ((isFloating() ? glm::smoothstep(26.0f, 8.0f, speed) : 0.0f) - cameraDown) * (1.0f - std::exp(-1.2f * dt));
+    chase.returns = glm::smoothstep(1.0f, 6.0f, speed);
     // doesn't tilt quite as much as the plane
     chase.follow(*camera, keys, this->pos + Y_AXIS * REngine::CAMERA_HEIGHT,
                  std::atan2(nose.z, nose.x), getClimb() * 0.85f * (1.0f - cameraDown) - glm::radians(9.0f) * cameraDown, cameraDistance,
@@ -132,7 +133,7 @@ void Airplane::updateCamera(float dt){
     if (!floats.water.depth) return;
     const float depth = floats.water.depth({camera->position.x, camera->position.z});
     if (depth > 0.0f) camera->position.y = std::max(camera->position.y, floats.water.height + 0.8f);
-    else if (isFloating()) camera->position.y = std::max(camera->position.y, floats.water.height - depth + 0.8f);
+    else camera->position.y = std::max(camera->position.y, floats.water.height - depth + 0.8f);
 }
 
 void Airplane::setEngineSound(float volume, float pitch){

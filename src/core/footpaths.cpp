@@ -24,7 +24,7 @@ Footpaths::Footpaths(const Village& village, float waterHeight, const std::funct
             const float lowest = std::min({at(0, 0), at(1, 0), at(0, 1), at(1, 1)}), highest = std::max({at(0, 0), at(1, 0), at(0, 1), at(1, 1)});
             const float slope = (highest - lowest) / CELL;
             const glm::vec2 p = middle({x, y});
-            if (lowest < waterHeight + 0.12f || slope > 1.05f || inHouse(p) || (isBlocked && isBlocked(p))) continue;
+            if (lowest < waterHeight + 0.12f || slope > 1.05f || inHouse(p) || village.toStand(p) < 0.9f || (isBlocked && isBlocked(p))) continue;
             costs[y * SIZE + x] = (std::uint8_t)(village.isPath(p) ? 10 : 19 + (int)(30.0f * std::max(slope - 0.2f, 0.0f)));
         }
 }

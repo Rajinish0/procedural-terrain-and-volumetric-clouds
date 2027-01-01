@@ -39,6 +39,7 @@ HorseModel::Data HorseModel::load(const std::string& path){
         std::cerr << "The file of the horse is too short: " << path << std::endl;
         return Data{};
     }
+    findReins(data);
     return data;
 }
 
@@ -47,6 +48,40 @@ std::shared_ptr<const HorseModel::Data> HorseModel::share(const std::string& pat
     std::shared_ptr<const Data> data = known[path].lock();
     if (!data) known[path] = data = std::make_shared<const Data>(load(path));
     return data;
+}
+
+// What belongs to the rider but also moves with the head of the horse. It gets to the front of his triangles
+void HorseModel::findReins(Data& data){
+    data.reins = data.horse;
+    int head = -1;
+    for (size_t i = 0; i < data.bones.size(); ++i) if (data.bones[i].name == "Head") head = (int)i;
+    if (head < 0 || data.horse <= 0) return; // not a horse
+    std::vector<char> found(data.vertices.size(), 0);
+    for (size_t i = data.horse; i < data.indices.size(); ++i){
+        const Vertex& v = data.vertices[data.indices[i]];
+        for (int k = 0; k < 4; ++k) if (v.bones[k] == head && v.weights[k] > 0) found[data.indices[i]] = 1;
+    }
+    // and everything that is connected with them. The corners exist several times, once for every picture and normal
+    std::map<std::array<int, 3>, std::vector<uint16_t>> same;
+    for (size_t i = data.horse; i < data.indices.size(); ++i){
+        const glm::ivec3 c(glm::round(data.vertices[data.indices[i]].position * 1e4f));
+        same[{c.x, c.y, c.z}].push_back(data.indices[i]);
+    }
+    for (bool more = true; more;){
+        more = false;
+        for (const auto& [place, corners] : same)
+            if (std::any_of(corners.begin(), corners.end(), [&](uint16_t c){ return found[c]; }))
+                for (uint16_t c : corners) if (!found[c]) found[c] = 1, more = true;
+        for (size_t i = data.horse; i + 2 < data.indices.size(); i += 3){
+            const uint16_t* t = &data.indices[i];
+            if ((found[t[0]] || found[t[1]] || found[t[2]]) && !(found[t[0]] && found[t[1]] && found[t[2]])) found[t[0]] = found[t[1]] = found[t[2]] = 1, more = true;
+        }
+    }
+    std::vector<uint16_t> front, others;
+    for (size_t i = data.horse; i + 2 < data.indices.size(); i += 3)
+        for (int k = 0; k < 3; ++k) (found[data.indices[i]] ? front : others).push_back(data.indices[i + k]);
+    std::copy(others.begin(), others.end(), std::copy(front.begin(), front.end(), data.indices.begin() + data.horse));
+    data.reins = data.horse + (int)front.size();
 }
 
 std::vector<uint16_t> HorseModel::bare(const Data& data, int detail){
@@ -102,7 +137,7 @@ static GLuint loadLayers(const std::string& directory, const std::vector<std::st
 }
 
 HorseModel::HorseModel(const std::string& directory, const Data& data, const std::vector<std::string>& pictures, const std::vector<std::string>& bumps)
-    :horse(data.horse), all((int)data.indices.size()){
+    :horse(data.horse), reins(data.reins), all((int)data.indices.size()){
     glGenVertexArrays(1, &VAO);
     glGenBuffers(2, buffers);
     glBindVertexArray(VAO);
@@ -137,6 +172,12 @@ HorseModel::HorseModel(const std::string& directory, const Data& data, const std
     normals = loadLayers(directory, bumps, GL_COMPRESSED_RGB);
 }
 
+void HorseModel::bend(const Data& data){
+    glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, data.vertices.size() * sizeof(Vertex), data.vertices.data());
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
 HorseModel::~HorseModel(){
     glDeleteVertexArrays(1, &VAO);
     glDeleteBuffers(2, buffers);
@@ -157,7 +198,7 @@ void HorseModel::draw(Shader& shader, const glm::mat4& model, const std::vector<
     glBindTexture(GL_TEXTURE_2D_ARRAY, colors);
     glBindVertexArray(VAO);
     const int from = part >= BARE ? bareFirst[part - BARE] : part == SECOND ? horse : 0,
-              to = part >= BARE ? bareFirst[part - BARE + 1] : part == FIRST ? horse : all;
+              to = part >= BARE ? bareFirst[part - BARE + 1] : part == FIRST ? horse : part == REINS ? reins : all;
     glDrawElements(GL_TRIANGLES, to - from, GL_UNSIGNED_SHORT, (void*)(from * sizeof(uint16_t)));
     glBindVertexArray(0);
     glBindTexture(GL_TEXTURE_2D_ARRAY, 0);

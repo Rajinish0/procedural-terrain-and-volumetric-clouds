@@ -132,7 +132,7 @@ void GauchoPose::update(float dt, const Body& body, const Ground& ground, float 
     waving += dt;
     talking += ((talks && clips.size() > 3 ? 1.0f : 0.0f) - talking) * (1.0f - std::exp(-3.5f * dt));
     talks = false;
-    auto crossed = [&](float at){ return std::floor(phase - at) > std::floor(before - at); };
+    auto crossed = [&](float at){ return std::floor(phase - at) != std::floor(before - at); }; // backwards too
     const bool left = crossed(0.0f), right = crossed(0.5f);
     phase -= std::floor(phase);
 
@@ -153,6 +153,17 @@ void GauchoPose::update(float dt, const Body& body, const Ground& ground, float 
     else strokeTime = 0.0f;
     stroking = 0.0f;
     if (up > 0.0f) climb(body, up, saddle, side);
+    if (up < 1.0f) carries = 0.0f;
+    if (carries > 0.0f){
+        const glm::mat4 toModel = glm::inverse(getModel(body));
+        for (int i = 0; i < 2; ++i) reins[i] = vec3(toModel * glm::vec4(saddle.hand[i], 1.0f));
+        reins[0] = glm::mix(reins[0], 0.5f * (reins[0] + reins[1]) - vec3(0.03f, 0.0f, 0.0f), glm::smoothstep(0.0f, 1.0f, carries)); // both in one hand
+        holdInSaddle(reins);
+    }
+    if (aiming > 0.0f) pointGun(body);
+    aiming = 0.0f;
+    loadGun(dt);
+    carries = 0.0f;
 
     for (size_t i = 0; i < bones.size(); ++i)
         matrices[i] = glm::translate(glm::mat4(1.0f), joints[i]) * glm::mat4(turns[i]) * glm::translate(glm::mat4(1.0f), -bones[i].position);
@@ -260,6 +271,122 @@ void GauchoPose::waveHand(){
     const mat3 hand = glm::mat3_cast(glm::slerp(glm::quat_cast(turns[s.hand]), glm::quat_cast(up), w));
     const vec3 goal = glm::mix(joints[s.hand], to, w) + turns[breast] * vec3(0.10f, 0.0f, -0.12f) * std::sin(w * glm::pi<float>()) * size;
     setLimb(s.upper, s.lower, s.hand, hand, shoulder, goal, glm::mix(elbow, turns[breast] * vec3(0.7f, -0.7f, 0.1f), w));
+}
+
+// ------------------------------------------------------------------------- the revolver
+
+namespace {
+    // Its barrel looks to -z and it stands on its grip. In the hand that hangs down the barrel continues the
+    // arm, and the thumb is above
+    const mat3 IN_HAND(vec3(1.0f, 0.0f, 0.0f), vec3(0.0f, 0.0f, -1.0f), vec3(0.0f, 1.0f, 0.0f));
+
+    mat3 pointing(vec3 way, vec3 up){
+        const vec3 z = -glm::normalize(way), x = glm::normalize(glm::cross(up, z));
+        return mat3(x, glm::cross(z, x), z);
+    }
+    mat3 between(const mat3& a, const mat3& b, float t){ return glm::mat3_cast(glm::slerp(glm::quat_cast(a), glm::quat_cast(b), t)); }
+}
+
+glm::mat4 GauchoPose::gripMatrix(){ return glm::translate(glm::mat4(1.0f), GRIP) * glm::mat4(IN_HAND); }
+
+void GauchoPose::closeHand(HorseModel::Data& data){
+    int hand = -1;
+    for (size_t i = 0; i < data.bones.size(); ++i) if (data.bones[i].name == "HandR") hand = (int)i;
+    for (HorseModel::Vertex& v : data.vertices){
+        int weight = 0;
+        for (int k = 0; k < 4; ++k) if (v.bones[k] == hand) weight += v.weights[k];
+        const vec3 rest = v.position;
+        if (weight < 128 || rest.y > 0.866f || (rest.y > 0.843f && rest.x < 0.3635f)) continue; // the thumb stays
+        const float index = glm::smoothstep(0.030f, 0.038f, -rest.z);
+        auto bend = [&](vec3 around, float degrees){
+            const mat3 turn = aroundZ(-glm::radians(degrees));
+            v.position = around + turn * (v.position - around);
+            v.normal = turn * v.normal;
+        };
+        bend({0.378f, 0.836f, rest.z}, glm::smoothstep(-0.843f, -0.833f, -rest.y) * (75.0f - 45.0f * index));
+        bend({0.383f, 0.860f, rest.z}, glm::smoothstep(-0.866f, -0.852f, -rest.y) * (72.0f - 38.0f * index));
+    }
+}
+
+glm::vec2 GauchoPose::besideTheNeck(float angle){
+    const float right = glm::smoothstep(0.10f, -0.04f, angle) * glm::smoothstep(-1.1f, -0.5f, angle);
+    const float above = glm::smoothstep(-0.04f, 0.10f, angle) * glm::smoothstep(0.95f, 0.65f, angle);
+    return {glm::mix(-0.085f, 0.17f, right), 0.055f + 0.245f * above};
+}
+
+// after the upper body has turned
+void GauchoPose::holdInSaddle(const vec3 hands[2]){
+    const float w = glm::smoothstep(0.0f, 1.0f, carries), size = bones[hips].position.y / 0.946f;
+    for (const Side& s : sides) for (int i : {s.upper, s.lower, s.hand}) hangOn(i);
+    for (int i = 0; i < 2; ++i){
+        const Side& s = sides[i];
+        const mat3 was = turns[s.hand];
+        setLimb(s.upper, s.lower, s.hand, was, joints[s.upper], hands[i], turns[breast] * vec3(i ? 0.5f : -0.5f, -0.6f, 0.6f));
+        turns[s.hand] = turns[s.lower];
+    }
+    const Side& s = sides[1];
+    const vec3 to = joints[hips] + vec3(0.235f, 0.16f, -0.20f) * size;
+    const mat3 gun = pointing({0.10f, -0.16f, -1.0f}, {0.0f, 1.0f, 0.0f}) * glm::transpose(IN_HAND);
+    setLimb(s.upper, s.lower, s.hand, between(turns[s.hand], gun, w), joints[s.upper], glm::mix(joints[s.hand], to, w), turns[breast] * vec3(0.5f, -0.5f, 0.7f));
+}
+
+// He looks along his right arm, and that shoulder is in front
+void GauchoPose::pointGun(const Body& body){
+    const float w = glm::smoothstep(0.0f, 1.0f, aiming), size = bones[hips].position.y / 0.946f;
+    const vec3 target = vec3(glm::inverse(getModel(body)) * glm::vec4(aimAt, 1.0f));
+    const vec3 eyes = joints[head] + vec3(0.0f, 0.06f, 0.0f);
+    vec3 to = target - eyes;
+    if (glm::length(vec2(to.x, to.z)) < 0.3f) to = {0.0f, to.y, -0.3f};
+    // in the saddle only his upper body turns, and the arm goes further
+    const float there = std::atan2(-to.x, -to.z), yaw = carries > 0.0f ? glm::clamp(there, -1.45f, 1.55f) : there;
+    const float pitch = std::atan2(to.y, glm::length(vec2(to.x, to.z)));
+    for (int i : {waist, breast, neck, head}){
+        const mat3 was = turns[i];
+        hangOn(i);
+        const float twist = i == waist ? 0.5f * (yaw + 0.30f) : i == breast ? yaw + 0.30f : i == neck ? yaw + 0.10f : yaw;
+        const float nod = pitch * (i == waist ? 0.10f : i == breast ? 0.25f : i == neck ? 0.6f : 1.0f) + (i == head ? 0.0f : 0.05f * kicked);
+        // the hips still move with his steps, the rest is quiet
+        const mat3 quiet = i == neck || i == head ? mat3(1.0f) : between(was, mat3(1.0f), 0.6f);
+        turns[i] = between(was, aroundY(twist) * aroundX(nod) * quiet, w);
+    }
+    if (carries > 0.0f) holdInSaddle(reins);
+    else for (const Side& s : sides) for (int i : {s.upper, s.lower, s.hand}) hangOn(i);
+
+    const Side& s = sides[1];
+    const vec3 shoulder = joints[s.upper], elbow = joints[s.lower] - shoulder, handWas = joints[s.hand];
+    // the sights are in front of his eyes: a bit higher than the shoulder and closer to the middle
+    const vec3 ahead = glm::normalize(target - shoulder), side = glm::normalize(glm::cross(ahead, vec3(0.0f, 1.0f, 0.0f)));
+    const vec2 aside = carries > 0.0f ? besideTheNeck(there) : vec2(-0.085f, 0.055f);
+    const float forward = std::sqrt(0.465f * 0.465f - glm::dot(aside, aside)); // as far as the arm goes
+    const vec3 wrist = shoulder + (ahead * (forward - 0.05f * kicked) + side * aside.x + vec3(0.0f, aside.y + 0.05f * kicked, 0.0f)) * size;
+    const vec3 way = glm::normalize(target - wrist);
+    const mat3 up = pointing(glm::normalize(way + vec3(0.0f, 0.34f * kicked, 0.0f)), {0.0f, 1.0f, 0.0f}) * glm::transpose(IN_HAND);
+    const vec3 goal = glm::mix(handWas, wrist, w) + turns[breast] * vec3(0.05f, 0.0f, -0.10f) * std::sin(w * glm::pi<float>()) * size;
+    setLimb(s.upper, s.lower, s.hand, between(turns[s.hand], up, w), shoulder, goal, glm::mix(elbow, vec3(0.55f, -0.8f, 0.1f), w));
+}
+
+// It lies in front of his breast, and the left hand puts one cartridge after the other into it
+void GauchoPose::loadGun(float dt){
+    loading += ((loads ? 1.0f : 0.0f) - loading) * (1.0f - std::exp(-9.0f * dt));
+    loads = false;
+    if (loading < 0.01f) return;
+    const float w = glm::smoothstep(0.0f, 1.0f, loading), size = bones[hips].position.y / 0.946f;
+    for (int i : {neck, head}){ // he looks at it
+        const mat3 was = turns[i];
+        hangOn(i);
+        turns[i] = between(was, turns[breast] * aroundX(i == neck ? -0.25f : -0.55f), w);
+    }
+    const vec3 middle = joints[breast] + turns[breast] * vec3(0.04f, 0.06f, -0.34f) * size;
+    const mat3 gun = turns[breast] * pointing({-0.62f, 0.42f, -0.66f}, {0.45f, 0.9f, 0.1f});
+    const mat3 hands[2] = {turns[breast] * layHand(sides[0].hand, sides[0].lower, {0.85f, 0.25f, -0.45f}, {0.2f, 0.3f, 1.0f}), gun * glm::transpose(IN_HAND)};
+    const float busy = std::sin(loadTime * 6.0f * glm::two_pi<float>());
+    const vec3 to[2] = {middle + turns[breast] * vec3(-0.150f, -0.045f + 0.022f * busy, 0.015f + 0.02f * busy) * size, middle + turns[breast] * vec3(0.075f, -0.09f, 0.055f) * size};
+    for (int i = 0; i < 2; ++i){
+        const Side& s = sides[i];
+        if (carries <= 0.0f) hangOn(s.upper);
+        const vec3 elbow = joints[s.lower] - joints[s.upper];
+        setLimb(s.upper, s.lower, s.hand, between(turns[s.hand], hands[i], w), joints[s.upper], glm::mix(joints[s.hand], to[i], w), glm::mix(elbow, turns[breast] * vec3(i ? 0.6f : -0.6f, -0.8f, 0.2f), w));
+    }
 }
 
 // two fingers to the mouth

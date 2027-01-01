@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <utility>
+#include <functional>
 #include <vector>
 #include "boat.h"
 #include "deliveries.h"
@@ -54,6 +55,25 @@ struct Village{
     };
     std::vector<Place> places;
 
+    // A board on posts with bottles and cans to shoot at, see Targets. out: away from the houses, there the bullets go
+    struct Stand{
+        static constexpr float HALF = 2.2f; // m, its length
+        bool exists = false;
+        glm::vec2 position = glm::vec2(0.0f), along = glm::vec2(1.0f, 0.0f), out = glm::vec2(0.0f, 1.0f);
+
+        // Where there is enough room behind it: wooden plates, all of them can be seen from the shooter's place
+        struct Plate{ glm::vec2 position; float height; bool hangs; }; // m, of its middle. Or it hangs on two ropes
+        static constexpr int   PLATES = 6;
+        static constexpr float SHOOTER = 7.0f, EYES = 1.6f, FURTHEST = 25.0f;
+        std::vector<Plate> plates;    // none or PLATES
+        std::vector<glm::vec2> lamps; // posts with a lantern, next to the plates
+        glm::vec2 shooter() const { return position - out * SHOOTER; }
+    };
+    Stand stand;
+    float toStand(glm::vec2 p) const; // 1e9f where there is none
+    // between it and the place where the shooter stands nothing grows, and a bit behind it
+    bool isRange(glm::vec2 p, float margin) const;
+
     // what the houses do to the ground around them: light at night, darkness next to walls, paths
     std::vector<glm::u8vec4> ground;
 
@@ -62,6 +82,8 @@ struct Village{
 
     // Tears down everything that is in the way of the railway, see track.h
     void clearTrack(glm::ivec2 cell, float waterHeight);
+    void findStand(glm::ivec2 cell, float waterHeight);
+    void findPlates(glm::ivec2 cell, float waterHeight, const std::function<bool(glm::vec2, float)>& isClear);
 
     // height of the drawn terrain in world units
     static float height(glm::vec2 world, int octaves = 8);

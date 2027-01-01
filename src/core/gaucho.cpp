@@ -6,7 +6,7 @@
 
 Gaucho::Gaucho(const std::string& directory, float waterHeight, std::function<float(glm::vec2)> ground)
     :directory(directory), data(HorseModel::load(directory + "/gaucho.mesh")),
-     clips(GauchoPose::load(directory + "/gaucho.clips", data.bones.size())), pose(data.bones, clips), waterHeight(waterHeight), ground(ground) {}
+     clips(GauchoPose::load(directory + "/gaucho.clips", data.bones.size())), pose(data.bones, clips), waterHeight(waterHeight), ground(ground), revolver("models/revolver/revolver.mesh") {}
 
 glm::vec2 Gaucho::slopeAt(glm::vec2 p) const{
     const float r = 0.5f;
@@ -95,6 +95,8 @@ bool Gaucho::climb(const Horse& horse){
             return false;
         }
         const glm::vec2 p = besides(horse, side);
+        armed = false;
+        aimed = raised = holding = 0.0f;
         body = GauchoPose::Body{};
         body.position = {p.x, ground(p), p.y};
         body.heading = horse.getBody().heading;
@@ -131,8 +133,65 @@ bool Gaucho::pet(const Horse& horse){
     return true;
 }
 
+bool Gaucho::takeGun(bool out){
+    if (out && !canShoot()) return false;
+    if (out != armed) aimed = raised = 0.0f;
+    armed = out;
+    return true;
+}
+
+void Gaucho::aim(glm::vec3 at, bool raised){
+    aims = armed && canShoot();
+    aimAt = at;
+    raises = raised;
+}
+
+bool Gaucho::canReach(float heading, glm::vec3 way){
+    return std::fabs(std::remainder(std::atan2(way.x, -way.z) - heading, glm::two_pi<float>())) < GauchoPose::FURTHEST;
+}
+
+glm::vec3 Gaucho::handAt(float heading, glm::vec3 shoulder, glm::vec3 way){
+    const glm::vec2 aside = GauchoPose::besideTheNeck(-std::remainder(std::atan2(way.x, -way.z) - heading, glm::two_pi<float>()));
+    return shoulder + glm::normalize(glm::cross(way, Y_AXIS)) * (0.17f + aside.x) + Y_AXIS * aside.y + way * 0.35f;
+}
+
+void Gaucho::raiseGun(float dt, bool looks){
+    const float change = dt / (looks ? 0.24f : 0.34f);
+    aimed = glm::clamp(aimed + (looks ? change : -change), 0.0f, 1.0f);
+    raised = glm::clamp(raised + (looks && raises && !revolver.isLoading() ? change : -change), 0.0f, 1.0f);
+}
+
+// He sits where the horse has its rider, and the horse moves as always
+void Gaucho::updateInSaddle(float dt, const Horse& horse){
+    if (state != RIDING || dt <= 0.0f) return;
+    dt = std::min(dt, 0.25f);
+    if (armed) revolver.update(dt);
+    raiseGun(dt, armed && aims);
+    holding = glm::clamp(holding + (armed ? dt : -dt) / 0.28f, 0.0f, 1.0f);
+    aims = false;
+    if (holding <= 0.0f) return;
+    body = GauchoPose::Body{};
+    body.position = horse.getPos();
+    body.heading = horse.getBody().heading;
+    pose.carryGun(holding);
+    if (armed && raised > 0.0f) pose.aim(raised, aimAt, revolver.getKick());
+    if (armed && revolver.isLoading()) pose.load(revolver.getLoading());
+    const GauchoPose::Saddle saddle = saddleOf(horse);
+    pose.update(dt, body, ground, 1.0f, saddle, side);
+    letGo += ((revolver.isLoading() ? 1.0f : 0.0f) - letGo) * (1.0f - std::exp(-9.0f * dt));
+    reinsAt = glm::mix(pose.getJoint(body, "HandL"), 0.5f * (saddle.hand[0] + saddle.hand[1]) - Y_AXIS * 0.10f, letGo);
+}
+
+glm::mat4 Gaucho::getGun() const{
+    for (size_t i = 0; i < data.bones.size(); ++i)
+        if (data.bones[i].name == "HandR") return GauchoPose::getModel(body) * pose.getMatrices()[i] * GauchoPose::gripMatrix();
+    return GauchoPose::getModel(body);
+}
+
+void Gaucho::kickCamera(){ chase.lookAround(glm::radians(0.12f), glm::radians(0.55f)); }
+
 bool Gaucho::whistle(){
-    if (state != WALKING) return false;
+    if (state != WALKING || aimed > 0.0f || revolver.isLoading()) return false;
     pose.whistle();
     return true;
 }
@@ -153,10 +212,12 @@ void Gaucho::update(float dt, const Horse& horse){
     if (state == RIDING || dt <= 0.0f) return;
     dt = std::min(dt, 0.25f);
     wish = way;
+    if (state != WALKING) armed = false; // he needs his hands
+    if (armed) revolver.update(dt);
     const int steps = (int)std::ceil(dt * 60.0f - 1e-3f);
     for (int i = 0; i < steps && state != RIDING; ++i) step(dt / steps, horse);
     way = glm::vec2(0.0f);
-    running = false;
+    running = aims = false;
 }
 
 void Gaucho::step(float dt, const Horse& horse){
@@ -200,7 +261,10 @@ void Gaucho::step(float dt, const Horse& horse){
             }
             if ((std::fabs(horse.getSpeed()) > 0.8f && waited > 3.0f) || waited > 8.0f) state = WALKING; // it went away, or something is in between
         }
-        walk(dt);
+        const bool looks = armed && aims && state == WALKING;
+        raiseGun(dt, looks);
+        if (looks) walkAiming(dt);
+        else walk(dt);
         collide(obstacles);
         // on the way to the saddle he may touch it
         Boat::Obstacle shape = shapeOf(horse);
@@ -217,8 +281,60 @@ void Gaucho::step(float dt, const Horse& horse){
     if (isClimbing()) pose.update(dt, body, ground, glm::clamp(up, 1e-4f, 1.0f), saddleOf(horse), side);
     else {
         if (state == PETTING) pose.stroke(std::min(petted / 0.7f, 1.0f) * glm::clamp(1.0f - leaving / 0.45f, 0.0f, 1.0f), neckOf(horse, side), side);
+        if (armed && raised > 0.0f) pose.aim(raised, aimAt, revolver.getKick());
+        else if (armed && aimed > 0.0f) pose.look(aimAt);
+        if (armed && revolver.isLoading()) pose.load(revolver.getLoading());
         pose.update(dt, body, ground);
     }
+}
+
+// not up the cliffs and not into deep water, like Horse::step
+void Gaucho::stopAtCliffs(glm::vec2& velocity, glm::vec2 ahead) const{
+    const glm::vec2 next = glm::vec2(body.position.x, body.position.z) + ahead * 0.5f, slope = slopeAt(next);
+    const float steep = glm::length(slope);
+    if (steep > 0.8f){
+        const glm::vec2 above = slope / steep;
+        const float into = glm::dot(velocity, above);
+        velocity -= above * into * glm::smoothstep(STEEPEST - 0.25f, STEEPEST, steep) * (into > 0.0f ? 1.0f : glm::smoothstep(STEEPEST, STEEPEST + 0.5f, steep));
+    }
+    const float depth = waterHeight - ground(next);
+    if (depth > DEEPEST - 0.2f && steep > 1e-3f){
+        const glm::vec2 down = -slope / steep;
+        velocity -= down * std::max(glm::dot(velocity, down), 0.0f) * glm::smoothstep(DEEPEST - 0.2f, DEEPEST, depth);
+    }
+}
+
+// His legs go where he walks, or backwards, and the rest of him turns to the target
+void Gaucho::walkAiming(float dt){
+    auto approach = [dt](float rate){ return 1.0f - std::exp(-rate * dt); };
+    auto between = [](float a, float b){ return std::remainder(a - b, glm::two_pi<float>()); };
+    const float to = std::atan2(aimAt.x - body.position.x, body.position.z - aimAt.z), amount = std::min(glm::length(way), 1.0f);
+    float legs = to - 0.45f; // while he stands, the right shoulder is in front
+    if (amount > 0.05f){
+        float off = between(std::atan2(way.x, -way.y), to);
+        // straight to the side he can do both
+        backwards = std::fabs(off) > (backwards ? 1.35f : 1.85f);
+        if (backwards) off = between(off + glm::pi<float>(), 0.0f);
+        legs = to + glm::clamp(off, -1.25f, 1.05f);
+    }
+    const float off = between(legs, body.heading);
+    // small movements of the mouse don't turn his feet
+    const float wanted = amount > 0.05f || std::fabs(off) > 0.5f || std::fabs(body.turn) > 0.4f ? glm::clamp(off * 9.0f, -7.0f, 7.0f) : 0.0f;
+    body.turn += (wanted - body.turn) * approach(18.0f);
+    body.heading = std::remainder(body.heading + body.turn * dt, glm::two_pi<float>());
+
+    const glm::vec2 nose(std::sin(body.heading), -std::cos(body.heading));
+    const float wading = std::max(waterHeight - ground({body.position.x, body.position.z}), 0.0f);
+    const float speed = amount * WALK * (backwards ? -0.75f : 0.9f) * glm::mix(1.0f, 0.30f, glm::smoothstep(0.15f, 0.8f, wading));
+    body.speed += glm::clamp(speed - body.speed, -7.0f * dt, 7.0f * dt);
+    // exactly there where he wants to go
+    glm::vec2 ahead = nose * (body.speed < 0.0f ? -1.0f : 1.0f);
+    if (amount > 0.05f && glm::dot(ahead, way) > 0.5f * glm::length(way)) ahead = glm::normalize(way);
+    glm::vec2 velocity = ahead * std::fabs(body.speed);
+    stopAtCliffs(velocity, ahead);
+    body.speed = glm::clamp(body.speed, -std::max(glm::dot(velocity, ahead), 0.0f) - 0.05f, std::max(glm::dot(velocity, ahead), 0.0f) + 0.05f);
+    body.position.x += velocity.x * dt;
+    body.position.z += velocity.y * dt;
 }
 
 void Gaucho::walk(float dt){
@@ -244,21 +360,9 @@ void Gaucho::walk(float dt){
     const float change = wanted > body.speed ? (body.speed < WALK ? 5.0f : 4.0f) : 8.0f;
     body.speed += glm::clamp(wanted - body.speed, -change * dt, change * dt);
 
-    // --- not up the cliffs and not into deep water, like Horse::step
     ahead = {std::sin(body.heading), -std::cos(body.heading)};
     glm::vec2 velocity = ahead * body.speed;
-    const glm::vec2 next = p + ahead * 0.5f, slope = slopeAt(next);
-    const float steep = glm::length(slope);
-    if (steep > 0.8f){
-        const glm::vec2 above = slope / steep;
-        const float into = glm::dot(velocity, above);
-        velocity -= above * into * glm::smoothstep(STEEPEST - 0.25f, STEEPEST, steep) * (into > 0.0f ? 1.0f : glm::smoothstep(STEEPEST, STEEPEST + 0.5f, steep));
-    }
-    const float depth = waterHeight - ground(next);
-    if (depth > DEEPEST - 0.2f && steep > 1e-3f){
-        const glm::vec2 down = -slope / steep;
-        velocity -= down * std::max(glm::dot(velocity, down), 0.0f) * glm::smoothstep(DEEPEST - 0.2f, DEEPEST, depth);
-    }
+    stopAtCliffs(velocity, ahead);
     const float left = glm::dot(velocity, ahead);
     if (left < body.speed) body.speed += (std::max(left, 0.0f) - body.speed) * approach(10.0f);
     body.position.x += velocity.x * dt;
@@ -290,14 +394,25 @@ void Gaucho::moveCamera(Camera& camera, GLFWwindow* window, float dt, const std:
     // while he climbs it glides between him and the place behind the horse
     const float high = isClimbing() ? glm::smoothstep(0.0f, 1.0f, up) : 0.0f;
     const glm::vec3 target = glm::mix(glm::vec3(body.position.x, cameraHeight + 1.25f, body.position.z), seat, high);
-    // It only follows when he walks away from it. When he comes closer or stands still, it stays
+    // It only follows when he walks away from it. When he comes closer or stands still, it stays, and also while
+    // the mouse turns it
     const glm::vec2 view = glm::normalize(glm::vec2(camera.direction.x, camera.direction.z) + 1e-5f);
     const float along = glm::dot(view, glm::vec2(nose.x, nose.z));
-    const float rate = state == GETTING_ON ? 2.5f * high : 1.5f * glm::smoothstep(0.2f, 1.6f, body.speed) * glm::smoothstep(-0.55f, 0.5f, along);
-    const float distance = glm::mix(3.6f, 5.4f, high);
+    const float over = glm::smoothstep(0.0f, 1.0f, aimed);
+    const float still = state == WALKING ? glm::smoothstep(1.5f, 3.0f, chase.getSinceLook()) : 1.0f;
+    const float rate = still * (1.0f - over) * (state == GETTING_ON ? 2.5f * high : 1.5f * glm::smoothstep(0.2f, 1.6f, body.speed) * glm::smoothstep(-0.55f, 0.5f, along));
+    const float distance = glm::mix(glm::mix(3.6f, 5.4f, high), 1.75f, over);
+    if (over > 0.0f || state == WALKING) chase.keep();
+    chase.speed = glm::mix(1.0f, 0.55f, over);
     chase.follow(camera, window, target, std::atan2(nose.z, nose.x), glm::radians(-9.0f), distance, glm::clamp(body.speed * 0.12f, 0.0f, 0.6f), rate, dt);
     if (window && glfwGetKey(window, GLFW_KEY_C) == GLFW_PRESS)
         ChaseCamera::lookFrom(camera, target - Y_AXIS * 0.25f, nose * 2.7f - glm::cross(nose, Y_AXIS) * 1.2f + Y_AXIS * 0.2f);
+
+    // over his right shoulder, so that he isn't in front of what he aims at
+    if (over > 0.0f){
+        const glm::vec3 right = glm::normalize(glm::cross(camera.direction, Y_AXIS));
+        camera.position += over * (right * 0.52f + Y_AXIS * 0.36f);
+    }
 
     // closer to him when a house is in the way
     const glm::vec3 back = camera.position - target;
@@ -317,12 +432,22 @@ void Gaucho::moveCamera(Camera& camera, GLFWwindow* window, float dt, const std:
 }
 
 void Gaucho::draw(Shader& shader){
-    if (state != RIDING) drawAs(shader, GauchoPose::getModel(body), pose.getMatrices(), glm::vec4(0.0f));
+    if (isDrawn()) drawAs(shader, GauchoPose::getModel(body), pose.getMatrices(), glm::vec4(0.0f));
+}
+
+void Gaucho::drawGun(Shader& shader){
+    if (armed && canShoot() && (state == WALKING || holding > 0.0f)) revolver.draw(shader, getGun());
 }
 
 void Gaucho::drawAs(Shader& shader, const glm::mat4& matrix, const std::vector<glm::mat4>& bones, glm::vec4 poncho){
     if (data.indices.empty()) return;
     if (!model) model = std::make_unique<HorseModel>(directory, data, std::vector<std::string>{"gaucho.jpg"}, std::vector<std::string>{});
+    if (armed != closed){
+        closed = armed;
+        HorseModel::Data bent = data;
+        if (closed) GauchoPose::closeHand(bent);
+        model->bend(bent);
+    }
     shader.setVec4("poncho", poncho);
     model->draw(shader, matrix, bones, glm::vec3(0.0f), HorseModel::ALL);
 }

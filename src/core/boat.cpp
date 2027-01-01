@@ -144,6 +144,7 @@ void Boat::collide(float dt){
 void Boat::moveCamera(Camera& camera, GLFWwindow* window, float dt){
     const glm::vec3 bow = getDirection();
     const glm::vec3 target = glm::vec3(position.x, waterHeight + 2.3f + lift * 0.5f, position.z);
+    chase.returns = glm::smoothstep(0.5f, 3.0f, std::fabs(getSpeed()));
     chase.follow(camera, window, target, std::atan2(bow.z, bow.x), glm::radians(-9.0f),
                  12.0f, glm::clamp(getSpeed() * 0.16f, 0.0f, 2.4f), 1.9f, dt);
     if (window && glfwGetKey(window, GLFW_KEY_C) == GLFW_PRESS)

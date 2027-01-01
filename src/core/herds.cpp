@@ -358,6 +358,19 @@ void Herds::flee(Herd& herd, glm::vec2 from){
     }
 }
 
+void Herds::scare(glm::vec2 from, float within){
+    for (const std::unique_ptr<Herd>& h : herds){
+        Herd& herd = *h;
+        // the ones that follow him know that already
+        if (herd.mood == TAME || herd.mood == HOME || herd.horses.empty() || glm::distance(herd.middle(), from) > within) continue;
+        if (herd.mood == FLEEING && herd.running < 4.0f) continue;
+        herd.trust = std::max(herd.trust - 0.3f, 0.0f);
+        herd.mood = FLEEING;
+        herd.nervous = 0.9f;
+        flee(herd, from);
+    }
+}
+
 // ------------------------------------------------------------------------- what they do
 
 void Herds::lookAt(Wild& w, glm::vec3 p, float wary){

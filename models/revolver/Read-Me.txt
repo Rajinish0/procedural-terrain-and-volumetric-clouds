@@ -1,0 +1,9 @@
+The revolver
+------------
+
+"Wild West Gun" by Anonymous, https://poly.pizza/m/cN39UrgGauy
+Creative Commons Attribution 3.0 (CC BY 3.0), https://creativecommons.org/licenses/by/3.0/
+
+Changed for this game: its size and colors, and the edges of the barrel and the cylinder are smooth.
+
+revolver.mesh: see ShapeMesh::read. One unit is one meter, the barrel points to -z, the grip is at 0.

@@ -18,7 +18,7 @@
 
 /*
 The people in the villages. They walk from door to door, look at the water from the piers, talk to each other
-and go home at night or when it rains. When the player comes by, they look at him and some of them wave.
+and go home at night or when it rains. When the player comes by, they look at him, and wave back when he waves.
 Where they come from: models/people/Read-Me.txt
 */
 class People{
@@ -43,7 +43,7 @@ public:
         int partner = -1;
         bool onPier = false, waits = false; // waits: for a train, he stays there
         float faces = 0.0f, left = 0.0f;    // where he looks to, and for how many seconds he does that
-        float greeted = 0.0f, dodging = 0.0f, stuck = 0.0f, measure = 0.0f, sunlit = 1.0f, curious = 0.0f;
+        float dodging = 0.0f, stuck = 0.0f, measure = 0.0f, sunlit = 1.0f, curious = 0.0f;
         float answer = 0.0f, toPlayer = 0.0f; // he was greeted: for so long he stops and turns to him
         bool answered = true;
         glm::vec2 dodge = glm::vec2(0.0f);

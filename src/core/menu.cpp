@@ -161,10 +161,10 @@ void Menu::point(Mouse mouse){
 
 void Menu::readInput(GLFWwindow* window, float dt){
     auto down = [window](std::initializer_list<int> keys){ return std::any_of(keys.begin(), keys.end(), [window](int k){ return glfwGetKey(window, k) == GLFW_PRESS; }); };
-    const bool menuKey = down({GLFW_KEY_M}), shift = down({GLFW_KEY_LEFT_SHIFT, GLFW_KEY_RIGHT_SHIFT});
+    const bool menuKey = down({GLFW_KEY_M, GLFW_KEY_ESCAPE}), shift = down({GLFW_KEY_LEFT_SHIFT, GLFW_KEY_RIGHT_SHIFT});
     if (menuKey && !menuKeyDown){
         show(!open);
-        if (open) glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL); // he may just look around
+        if (open) glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL); // see ChaseCamera::readMouse
     }
     menuKeyDown = menuKey;
     const bool keys[KEYS] = {down({GLFW_KEY_UP, GLFW_KEY_W}), down({GLFW_KEY_DOWN, GLFW_KEY_S}), down({GLFW_KEY_LEFT, GLFW_KEY_A}), down({GLFW_KEY_RIGHT, GLFW_KEY_D}),

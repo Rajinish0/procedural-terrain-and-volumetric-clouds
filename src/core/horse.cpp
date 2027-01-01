@@ -43,6 +43,30 @@ bool Horse::canStand(glm::vec2 p) const{
     return ground(p) > waterHeight + 0.4f && glm::length(slopeAt(p)) < 0.35f;
 }
 
+bool Horse::canRoam(glm::vec2 p, Cells& closed) const{
+    const float step = 6.0f;
+    const size_t enough = 800; // about 170 x 170 m
+    const std::pair<int, int> first((int)std::lround(p.x / step), (int)std::lround(p.y / step));
+    if (closed.count(first)) return false;
+    Cells seen = {first};
+    std::vector<std::pair<std::pair<int, int>, float>> open = {{first, ground(glm::vec2(first.first, first.second) * step)}};
+    for (size_t i = 0; i < open.size(); ++i){
+        if (open.size() >= enough) return true;
+        const auto [cell, height] = open[i];
+        for (const auto& [x, y] : {std::pair<int, int>(1, 0), {-1, 0}, {0, 1}, {0, -1}}){
+            const std::pair<int, int> next(cell.first + x, cell.second + y);
+            if (seen.count(next)) continue;
+            const float h = ground(glm::vec2(next.first, next.second) * step);
+            // some cells are steeper in the middle than between their corners
+            if (h < waterHeight - 0.6f * DEEPEST || std::fabs(h - height) > 0.75f * STEEPEST * step) continue;
+            seen.insert(next);
+            open.push_back({next, h});
+        }
+    }
+    closed.insert(seen.begin(), seen.end());
+    return false;
+}
+
 void Horse::place(glm::vec2 p, float degrees){
     body = HorsePose::Body{};
     body.heading = glm::radians(degrees);
@@ -204,13 +228,30 @@ glm::vec3 Horse::getGroundNormal() const{
     return glm::normalize(glm::vec3(-s.x, 1.0f, -s.y));
 }
 
-void Horse::moveCamera(Camera& camera, GLFWwindow* window, float dt){
+bool Horse::isInTheWay(glm::vec3 from, glm::vec3 way) const{
+    const glm::vec3 chest = getJoint("Neck1"), rump = getJoint("Pelvis"), poll = getJoint("Head"), lips = getLips();
+    struct Part{ glm::vec3 a, b; float radius; };
+    for (const Part& p : {Part{rump, chest, 0.34f}, Part{chest, poll, 0.20f}, Part{poll, lips, 0.16f}, Part{poll, poll + glm::vec3(0.0f, 0.18f, 0.0f), 0.10f}})
+        for (int i = 0; i <= 8; ++i){
+            const glm::vec3 to = glm::mix(p.a, p.b, i / 8.0f) - from;
+            const float along = glm::dot(to, way);
+            if (along > 0.0f && glm::length(to - way * along) < p.radius) return true;
+        }
+    return false;
+}
+
+void Horse::moveCamera(Camera& camera, GLFWwindow* window, float dt, float aiming){
     const glm::vec3 nose = getDirection();
     if (dt <= 0.0f || std::fabs(cameraHeight - body.position.y) > 6.0f) cameraHeight = body.position.y;
     cameraHeight += (body.position.y - cameraHeight) * (1.0f - std::exp(-6.0f * dt)); // without the bumps
     const glm::vec3 target(body.position.x, cameraHeight + 1.95f, body.position.z);
+    const float over = glm::smoothstep(0.0f, 1.0f, aiming);
+    chase.returns = glm::smoothstep(0.3f, 1.6f, body.speed) * (1.0f - over);
+    chase.speed = glm::mix(1.0f, 0.55f, over);
+    if (over > 0.0f) chase.keep(); // it stays where he aims, also when the horse turns
     chase.follow(camera, window, target, std::atan2(nose.z, nose.x), glm::radians(-9.0f) + 0.45f * body.slope,
-                 5.4f, glm::clamp(body.speed * 0.13f, 0.0f, 1.7f), 2.4f, dt);
+                 glm::mix(5.4f, 2.3f, over), glm::clamp(body.speed * 0.13f, 0.0f, 1.7f) * (1.0f - over), 2.4f * (1.0f - over), dt);
+    if (over > 0.0f) camera.position += over * (glm::normalize(glm::cross(camera.direction, Y_AXIS)) * 0.62f + Y_AXIS * 0.42f);
     if (window && glfwGetKey(window, GLFW_KEY_C) == GLFW_PRESS)
         ChaseCamera::lookFrom(camera, target - Y_AXIS * 0.4f, nose * 4.2f - glm::cross(nose, Y_AXIS) * 2.6f + Y_AXIS * 0.3f);
 
@@ -228,6 +269,11 @@ void Horse::draw(Shader& shader, int detail){
     shader.setVec4("coat", colors.coat);
     shader.setVec4("mane", colors.mane);
     shader.setVec4("poncho", colors.poncho);
-    model->draw(shader, glm::scale(glm::mat4(1.0f), glm::vec3(size)) * HorsePose::getModel(own(body)), pose.getMatrices(), pose.getHair(),
-                !saddled ? (HorseModel::Part)(HorseModel::BARE + glm::clamp(detail, 0, HorseModel::DETAILS - 1)) : body.rider ? HorseModel::ALL : HorseModel::FIRST);
+    const glm::mat4 place = glm::scale(glm::mat4(1.0f), glm::vec3(size)) * HorsePose::getModel(own(body));
+    if (ridden && riderHidden && saddled){
+        model->draw(shader, place, pose.getMatrices(own(body), reinsAt / size), pose.getHair(), HorseModel::REINS);
+        return;
+    }
+    model->draw(shader, place, pose.getMatrices(), pose.getHair(),
+                !saddled ? (HorseModel::Part)(HorseModel::BARE + glm::clamp(detail, 0, HorseModel::DETAILS - 1)) : ridden && !riderHidden ? HorseModel::ALL : HorseModel::FIRST);
 }

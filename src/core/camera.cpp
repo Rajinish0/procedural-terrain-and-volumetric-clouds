@@ -1,5 +1,6 @@
 #include "camera.h"
 #include "engine_consts.h"
+#include <cmath>
 
 Camera::Camera(float sensitivity)
 	   :up(glm::vec3(0.0f, 1.0f, 0.0f)),
@@ -13,8 +14,9 @@ Camera::Camera(float sensitivity)
 }
 
 void Camera::setSize(int width, int height){
-	proj = glm::perspective(glm::radians(45.0f), (float)width / (float)height, REngine::NEAR_VIEW, REngine::FAR_VIEW);
-	pixelSize = 2.0f / (proj[1][1] * (float)height);
+	aspect = (float)width / (float)height;
+	proj = glm::perspective(2.0f * std::atan(std::tan(glm::radians(22.5f)) / zoom), aspect, REngine::NEAR_VIEW, REngine::FAR_VIEW);
+	pixelSize = 2.0f * std::tan(glm::radians(22.5f)) / (float)height;
 }
 
 glm::vec3 Camera::getRight() {
@@ -138,4 +140,10 @@ void Camera::handleMouse(double xPos, double yPos) {
 
 	lxpos = xPos;
 	lypos = yPos;
+}
+
+void Camera::setZoom(float to) {
+	if (to == zoom) return;
+	zoom = to;
+	proj = glm::perspective(2.0f * std::atan(std::tan(glm::radians(22.5f)) / zoom), aspect, REngine::NEAR_VIEW, REngine::FAR_VIEW);
 }

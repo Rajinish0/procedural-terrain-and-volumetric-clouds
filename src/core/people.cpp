@@ -32,7 +32,6 @@ People::Person People::create(Kind kind){
     const float speeds[] = {1.35f, 0.95f, 1.45f, 1.25f, 0.85f, 1.25f};
     Person p{kind, pick(wool, 8), kind == WOMAN || kind == OLD_WOMAN ? pick(skirts, 5) : pick(trousers, 4),
              speeds[kind] * random(0.92f, 1.08f), random(0.0f, 1.0f), GauchoPose(data[kind]->bones, clips), {}};
-    p.greeted = random(0.0f, 8.0f);
     return p;
 }
 
@@ -200,9 +199,8 @@ void People::move(Crowd& crowd, Person& p, float dt, const Player& player, float
     }
 }
 
-// They look at the player when he is close, and greet him
+// They look at the player when he is close, and wave back when he waves
 void People::notice(Crowd& crowd, Person& p, float dt, const Player& player){
-    p.greeted -= dt;
     p.curious -= dt;
     p.answer -= dt;
     const glm::vec2 to = glm::vec2(player.position.x, player.position.z) - p.at();
@@ -212,18 +210,13 @@ void People::notice(Crowd& crowd, Person& p, float dt, const Player& player){
         const float off = std::fabs(turnTo(p.body.heading, headingOf(to))), speed = glm::length(player.velocity);
         if (off < 1.7f && p.doing != TALKING) p.pose.look(player.position + glm::vec3(0.0f, player.half > 0.5f ? 2.5f : 1.6f, 0.0f));
         p.toPlayer = headingOf(to);
-        if (player.greets && p.answer <= 0.0f && p.answered && p.greeted < 26.0f && p.doing != ENTERING){
+        if (player.greets && p.answer <= 0.0f && p.answered && p.doing != ENTERING){
             p.answer = random(3.0f, 3.8f);
-            p.greeted = random(30.0f, 60.0f);
             p.answered = false;
         }
         if (!p.answered && off < 0.9f){
             p.pose.wave();
             p.answered = true;
-        }
-        if (off < 1.5f && p.doing != ENTERING && distance < 9.0f && p.greeted <= 0.0f){
-            p.pose.wave();
-            p.greeted = random(30.0f, 60.0f);
         }
         // a horse comes: out of the way
         if (p.dodging <= 0.0f && speed > 2.6f && distance < 2.5f + 1.3f * speed){

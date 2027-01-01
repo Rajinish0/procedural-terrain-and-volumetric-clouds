@@ -12,7 +12,7 @@
 #include "route.h"
 
 /*
-Other riders who travel through the land around the player. They pass him, slow down and greet.
+Other riders who travel through the land around the player. They pass him, slow down and wave back.
 */
 class Riders{
 public:

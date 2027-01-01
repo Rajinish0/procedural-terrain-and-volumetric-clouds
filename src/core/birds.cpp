@@ -77,6 +77,15 @@ void Birds::spawn(Flock& flock, glm::vec3 airplane){
     }
 }
 
+void Birds::scare(glm::vec3 from){
+    for (Flock& flock : flocks){
+        if (!flock.present || flock.birds.empty() || glm::distance(flock.birds[0].pos, from) > 220.0f) continue;
+        flock.scared = random(3.5f, 5.5f);
+        flock.danger = {from.x, from.z};
+        for (Bird& b : flock.birds) b.vel += glm::vec3(random(-3.0f, 3.0f), random(1.0f, 5.0f), random(-3.0f, 3.0f));
+    }
+}
+
 void Birds::move(Flock& flock, float dt, glm::vec3 airplane, bool leaving){
     glm::vec3 middle(0.0f);
     for (const Bird& b : flock.birds) middle += b.pos;
@@ -85,9 +94,11 @@ void Birds::move(Flock& flock, float dt, glm::vec3 airplane, bool leaving){
     // wander around, but turn towards the lower side: this way they follow the valleys
     const glm::vec2 here(middle.x, middle.z);
     float turn = 0.22f * std::sin(time * 0.13f + flock.bedtime * 400.0f);
-    if (leaving){
-        const glm::vec2 away = here - glm::vec2(airplane.x, airplane.z);
-        turn = 0.6f * std::sin(std::atan2(away.y, away.x) - flock.heading);
+    const bool scared = flock.scared > 0.0f;
+    flock.scared = std::max(flock.scared - dt, 0.0f);
+    if (leaving || scared){
+        const glm::vec2 away = here - (scared ? flock.danger : glm::vec2(airplane.x, airplane.z));
+        turn = (scared ? 1.7f : 0.6f) * std::sin(std::atan2(away.y, away.x) - flock.heading);
     }
     else {
         // most of them like to have a look at the airplane, and cross its way
@@ -102,10 +113,11 @@ void Birds::move(Flock& flock, float dt, glm::vec3 airplane, bool leaving){
     flock.heading += flock.turn * dt;
     const glm::vec2 dir = fromAngle(flock.heading);
     const float lowest = std::max(std::max(front, ground(here)), waterHeight);
-    const float height = std::min(std::max(lowest + flock.clearance, glm::mix(lowest + flock.clearance, airplane.y, 0.65f)), MAX_HEIGHT);
+    const float height = std::min((scared ? 16.0f : 0.0f) + std::max(lowest + flock.clearance, glm::mix(lowest + flock.clearance, airplane.y, 0.65f)), MAX_HEIGHT);
 
     for (Bird& b : flock.birds){
         glm::vec3 wanted(dir.x * CRUISE, glm::clamp((height - middle.y) * 0.35f, -4.0f, 5.0f), dir.y * CRUISE);
+        if (scared) wanted *= 1.5f;
         glm::vec3 acc = (wanted - b.vel) * 0.9f + (middle - b.pos) * 0.16f;
 
         for (const Bird& other : flock.birds){
@@ -120,7 +132,7 @@ void Birds::move(Flock& flock, float dt, glm::vec3 airplane, bool leaving){
                          std::sin(time * 0.62f + b.seed * 2.3f)) * 2.2f;
 
         // get out of the way of the airplane before it is there
-        bool panic = false;
+        bool panic = scared;
         const glm::vec3 toBird = b.pos - airplane, relative = b.vel - airplaneVel;
         const float meeting = -glm::dot(toBird, relative) / (glm::dot(relative, relative) + 0.01f);
         if (meeting > -0.3f && meeting < 2.2f){

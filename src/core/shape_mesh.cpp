@@ -1,6 +1,9 @@
 #include "shape_mesh.h"
 #include "engine_consts.h"
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <fstream>
 
 ShapeMesh::~ShapeMesh(){
     if (!VAO) return;
@@ -52,6 +55,32 @@ void ShapeMesh::ring(V c, V x, V y, float r, float thick, V color, V stripes, fl
         const V out = x * std::cos(t) + y * std::sin(t);
         return c + out * (r + thick * std::cos(s)) + axis * (thick * std::sin(s));
     }, [&](float u, float){ return std::fmod(u * 4.0f, 1.0f) < 0.3f ? stripes : color; }, material);
+}
+
+bool ShapeMesh::read(const std::string& path, const char* magic, const std::vector<ShapeMesh*>& meshes){
+    std::ifstream file(path, std::ios::binary);
+    char word[4] = {};
+    std::uint32_t count = 0;
+    file.read(word, 4);
+    file.read((char*)&count, 4);
+    if (!file || std::memcmp(word, magic, 4) != 0 || count == 0 || count > 256) return false;
+    std::vector<glm::vec4> materials(count);
+    file.read((char*)materials.data(), count * sizeof(glm::vec4));
+    for (ShapeMesh* mesh : meshes){
+        file.read((char*)&count, 4);
+        if (!file || count > 1000000) return false;
+        struct Corner{ std::int16_t p[3]; std::int8_t n[3]; std::uint8_t material; };
+        static_assert(sizeof(Corner) == 10);
+        std::vector<Corner> corners(count);
+        file.read((char*)corners.data(), count * sizeof(Corner));
+        if (!file) return false;
+        for (const Corner& c : corners){
+            if (c.material >= materials.size()) return false;
+            const glm::vec4& m = materials[c.material];
+            mesh->add({V(c.p[0], c.p[1], c.p[2]) / 8192.0f, glm::normalize(V(c.n[0], c.n[1], c.n[2]) + V(0.0f, 1e-4f, 0.0f)), V(m), m.w});
+        }
+    }
+    return true;
 }
 
 void ShapeMesh::upload(){

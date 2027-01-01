@@ -41,6 +41,8 @@ public:
     void update(float dt, const Body& body, const Ground& ground);
 
     // for every bone: from where it was in the model to where it is now, relative to getModel(body)
+    // the same, but both reins end there in the world, in the hand of somebody else
+    std::vector<glm::mat4> getMatrices(const Body& body, glm::vec3 reins) const;
     const std::vector<glm::mat4>& getMatrices() const { return matrices; }
     // the tips of the hair lag behind, see HorseModel::draw
     glm::vec3 getHair() const { return hair; }

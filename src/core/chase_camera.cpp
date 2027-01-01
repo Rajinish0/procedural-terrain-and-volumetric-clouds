@@ -3,6 +3,10 @@
 #include <glm/gtc/constants.hpp>
 #include <cmath>
 
+float ChaseCamera::mouseSpeed = 1.0f;
+bool ChaseCamera::reading = false;
+double ChaseCamera::mouseX = 0.0, ChaseCamera::mouseY = 0.0;
+
 void ChaseCamera::lookAround(float yaw, float pitch){
     const float limit = glm::radians(REngine::CAMERA_MAX_PITCH);
     lookYaw = std::remainder(lookYaw + yaw, glm::two_pi<float>());
@@ -10,26 +14,29 @@ void ChaseCamera::lookAround(float yaw, float pitch){
     sinceLook = 0.0f;
 }
 
-void ChaseCamera::readMouse(GLFWwindow* window){
-    bool pressed = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
-    double x, y;
-    if (pressed && !dragging){
-        // hidden and not stopped by the edge of the screen
-        glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-        glfwGetCursorPos(window, &dragX, &dragY);
-    }
-    // maybe another camera has hidden it
-    else if (!pressed && (dragging || glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_DISABLED))
-        glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-    dragging = pressed;
+void ChaseCamera::keep(){
+    yaw = std::remainder(yaw + lookYaw, glm::two_pi<float>());
+    pitch += lookPitch;
+    lookYaw = lookPitch = 0.0f;
+}
 
-    if (dragging){
-        glfwGetCursorPos(window, &x, &y);
-        lookAround(glm::radians((float)(x - dragX) * REngine::MOUSE_LOOK_SPEED),
-                   glm::radians((float)(dragY - y) * REngine::MOUSE_LOOK_SPEED));
-        dragX = x;
-        dragY = y;
+void ChaseCamera::readMouse(GLFWwindow* window){
+    // another program is in front
+    if (!glfwGetWindowAttrib(window, GLFW_FOCUSED)){ reading = false; return; }
+    if (glfwGetInputMode(window, GLFW_CURSOR) != GLFW_CURSOR_DISABLED){
+        // hidden and not stopped by the edge of the screen. The menu shows it again
+        glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+        reading = false;
     }
+    double x, y;
+    glfwGetCursorPos(window, &x, &y);
+    if (reading && (x != mouseX || y != mouseY)){
+        const float turn = REngine::MOUSE_LOOK_SPEED * speed * mouseSpeed;
+        lookAround(glm::radians((float)(x - mouseX) * turn), glm::radians((float)(mouseY - y) * turn));
+    }
+    reading = true;
+    mouseX = x;
+    mouseY = y;
 }
 
 void ChaseCamera::follow(Camera& camera, GLFWwindow* window, glm::vec3 target, float wantedYaw, float wantedPitch,
@@ -49,9 +56,9 @@ void ChaseCamera::follow(Camera& camera, GLFWwindow* window, glm::vec3 target, f
 
     if (window) readMouse(window);
     sinceLook += dt;
-    if (!dragging && sinceLook > REngine::CAMERA_RETURN_TIME){
+    if (sinceLook > REngine::CAMERA_RETURN_TIME){
         // starts slowly
-        float back = 2.5f * glm::smoothstep(0.0f, 1.0f, sinceLook - REngine::CAMERA_RETURN_TIME);
+        float back = 2.5f * returns * glm::smoothstep(0.0f, 1.0f, sinceLook - REngine::CAMERA_RETURN_TIME);
         lookYaw   -= lookYaw * approach(back);
         lookPitch -= lookPitch * approach(back);
     }

@@ -34,6 +34,7 @@ public:
         std::vector<Vertex> vertices;
         std::vector<uint16_t> indices;
         int horse = 0; // that many indices belong to the first part: the horse, the others to the rider
+        int reins = 0; // the rider begins with them, they end with this index
     };
 
     // no OpenGL needed. Empty when there is no such file
@@ -52,19 +53,23 @@ public:
                const std::vector<std::string>& pictures = {"coat.jpg", "hair.jpg", "rider.jpg"},
                const std::vector<std::string>& bumps = {"coat_normal.jpg"});
     ~HorseModel();
+    // other places for the same corners
+    void bend(const Data& data);
     HorseModel(const HorseModel&) = delete;
     HorseModel& operator=(const HorseModel&) = delete;
 
     // the shader has to be in use, with its matrices set. bones: see HorsePose::getMatrices,
     // hair: how far the tips of the mane and the tail are away from where they hang, in the model
     // FIRST: without the rider. The people have a simpler model for further away as their SECOND part
-    // BARE and the next ones: see bare()
-    enum Part {ALL, FIRST, SECOND, BARE, BARE_FAR, BARE_FURTHEST};
+    // REINS: the horse and its reins, somebody else holds them. BARE and the next ones: see bare()
+    enum Part {ALL, FIRST, SECOND, REINS, BARE, BARE_FAR, BARE_FURTHEST};
     void draw(Shader& shader, const glm::mat4& model, const std::vector<glm::mat4>& bones, glm::vec3 hair, Part part) const;
 
 private:
+    static void findReins(Data& data);
+
     GLuint VAO = 0, buffers[2] = {}, colors = 0, normals = 0;
-    int horse = 0, all = 0;
+    int horse = 0, reins = 0, all = 0;
     int bareFirst[DETAILS + 1] = {}; // where these triangles begin
 };
 

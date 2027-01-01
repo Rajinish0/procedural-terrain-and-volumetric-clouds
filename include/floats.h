@@ -37,6 +37,13 @@ public:
     // never far below the surface, and not onto the land, through piers or through boats
     void stayAfloat(RigidBody& body) const;
 
+    // On land it slides on them, and it can take off there too. It never gets below the ground: the slope of a mountain
+    // leads it upwards, and where it stops it turns around and slides down again. Call it after the plane has moved
+    void slideOnLand(RigidBody& body, glm::vec3 rudders, float dt);
+    float sinceLand() const { return sinceGround; }
+    // how hard it has hit the ground since the last call, m/s
+    float takeBump() { const float b = bump; bump = 0.0f; return b; }
+
     bool isFloating() const { return sinceWater < 0.4f; }
     float sinceTouch() const { return sinceWater; }
     float getContact() const { return contact; } // 0..1, how much the floats touch the water
@@ -48,7 +55,7 @@ public:
     bool splashed(Splash& splash);
 
 private:
-    float contact = 0.0f, sinceWater = 1e6f, impact = 0.0f, skim = 0.0f, rushing = 0.0f;
+    float contact = 0.0f, sinceWater = 1e6f, impact = 0.0f, sinceGround = 1e6f, bump = 0.0f, skim = 0.0f, rushing = 0.0f;
     std::vector<Splash> splashes;
 };
 

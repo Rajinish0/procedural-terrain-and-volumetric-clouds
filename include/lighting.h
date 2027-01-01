@@ -86,6 +86,10 @@ struct Lighting{
     // a signal flare, black when there is none
     glm::vec3 flarePos = glm::vec3(0.0f), flareColor = glm::vec3(0.0f);
 
+    // lanterns on posts, see Targets. xyz and how bright they are, 0..1
+    static constexpr int LANTERNS = 4;
+    glm::vec4 lanterns[LANTERNS] = {};
+
     // northern lights, 0 = none
     float aurora = 0.0f;
 
@@ -265,6 +269,8 @@ struct Lighting{
             shader.setVec3("lampPos" + index, lampPos[i]);
             shader.setVec3("lampColor" + index, lampColor[i]);
         }
+
+        for (int i = 0; i < LANTERNS; ++i) shader.setVec4("lanterns[" + std::to_string(i) + "]", lanterns[i]);
 
         shader.setVec3("targetPos", targetPos);
         shader.setFloat("targetStrength", targetStrength);

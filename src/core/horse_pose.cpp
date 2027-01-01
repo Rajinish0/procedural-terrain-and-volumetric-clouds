@@ -84,6 +84,17 @@ glm::vec3 HorsePose::getLips(const Body& body) const{
     return vec3(getModel(body) * glm::vec4(joints[head] + turns[head] * LIPS, 1.0f));
 }
 
+std::vector<glm::mat4> HorsePose::getMatrices(const Body& body, vec3 reins) const{
+    std::vector<glm::mat4> moved = matrices;
+    if (bones.empty()) return moved;
+    const vec3 there(glm::inverse(getModel(body)) * glm::vec4(reins, 1.0f));
+    for (int i = 0; i < 2; ++i){
+        const int hand = sides[i].hand;
+        moved[hand] = glm::translate(glm::mat4(1.0f), there - joints[hand] + vec3(i ? 0.02f : -0.02f, 0.0f, 0.0f)) * matrices[hand];
+    }
+    return moved;
+}
+
 bool HorsePose::gulped(){
     const bool now = swallowed;
     swallowed = false;

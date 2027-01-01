@@ -38,11 +38,12 @@ public:
 
 	// of the picture in pixels, for the projection
 	void setSize(int width, int height);
+	void setZoom(float zoom); // 1 as usual
 	const glm::mat4& getProj() const { return proj; }
-	float getPixelSize() const { return pixelSize; } // at the distance 1
+	float getPixelSize() const { return pixelSize; } // at the distance 1, without the zoom
 	Camera(float sensitivity = 0.1f);
 
 private:
 	glm::mat4 proj;
-	float pixelSize;
+	float pixelSize, aspect = 1.0f, zoom = 1.0f;
 };

@@ -6,6 +6,8 @@
 #include <glm/glm.hpp>
 #include <functional>
 #include <memory>
+#include <set>
+#include <utility>
 #include <vector>
 #include "boat.h"
 #include "camera.h"
@@ -32,6 +34,9 @@ public:
 
     // Is there room for it to stand?
     bool canStand(glm::vec2 p) const;
+    // Is there enough land that it can walk to from p? closed: cells of a grid from where there isn't, for the next calls
+    using Cells = std::set<std::pair<int, int>>;
+    bool canRoam(glm::vec2 p, Cells& closed) const;
 
     // for the next update. gas: 1 faster .. -1 slower and then backwards, wheel: 1 right .. -1 left
     void steer(float gas, float wheel) { this->gas = gas; this->wheel = wheel; }
@@ -43,7 +48,11 @@ public:
 
     void update(float dt);
 
-    void moveCamera(Camera& camera, GLFWwindow* window, float dt);
+    // aiming: 0..1, closer and over the right shoulder of the rider
+    void moveCamera(Camera& camera, GLFWwindow* window, float dt, float aiming = 0.0f);
+    void kickCamera() { chase.lookAround(glm::radians(0.12f), glm::radians(0.55f)); }
+    // is its head, its neck or its body where the rider shoots? way: its length is 1
+    bool isInTheWay(glm::vec3 from, glm::vec3 way) const;
     void resetCamera() { chase.reset(); }
 
     // the shader has to be in use, with its matrices set. detail: see HorseModel::bare, only without a saddle
@@ -76,6 +85,8 @@ public:
 
     std::vector<Boat::Obstacle> obstacles;
     bool covered = false; // in a tunnel: the camera can be below the ground
+    bool riderHidden = false; // somebody else draws him, and holds the reins there:
+    glm::vec3 reinsAt = glm::vec3(0.0f);
     bool ridden = false, alert = false; // is the rider in the saddle? Or does he want something else from it?
     float petted = 0.0f, watch = 0.0f, wary = 0.0f; // see HorsePose::Body
     float waveStrength = 0.0f, waveTime = 0.0f; // of the water in front of its mouth
